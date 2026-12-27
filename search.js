@@ -1,0 +1,144 @@
+// Word search over the commentary. Works in the page and in Node (for tests).
+// Same rules as the lapide-search skill: words are reduced to their stem, a phrase must stand together.
+const Search = (() => {
+  // ---- Porter stemmer, as used to build the index
+  const V = (w, i) => { const c = w[i]; return 'aeiou'.includes(c) || (c === 'y' && i > 0 && !V(w, i - 1)); };
+  const m = w => { let n = 0, i = 0; const L = w.length; while (i < L && !V(w, i)) i++; while (i < L) { while (i < L && V(w, i)) i++; if (i >= L) break; n++; while (i < L && !V(w, i)) i++; } return n; };
+  const hasV = w => { for (let i = 0; i < w.length; i++) if (V(w, i)) return true; return false; };
+  const dbl = w => { const n = w.length; return n > 1 && w[n - 1] === w[n - 2] && !V(w, n - 1); };
+  const cvc = w => { const n = w.length; return n > 2 && !V(w, n - 1) && V(w, n - 2) && !V(w, n - 3) && !'wxy'.includes(w[n - 1]); };
+  const S2 = { ational: 'ate', tional: 'tion', enci: 'ence', anci: 'ance', izer: 'ize', logi: 'log', bli: 'ble', alli: 'al', entli: 'ent', eli: 'e', ousli: 'ous', ization: 'ize', ation: 'ate', ator: 'ate', alism: 'al', iveness: 'ive', fulness: 'ful', ousness: 'ous', aliti: 'al', iviti: 'ive', biliti: 'ble' };
+  const S3 = { icate: 'ic', ative: '', alize: 'al', iciti: 'ic', ical: 'ic', ful: '', ness: '' };
+  const S4 = ['al', 'ance', 'ence', 'er', 'ic', 'able', 'ible', 'ant', 'ement', 'ment', 'ent', 'ion', 'ou', 'ism', 'ate', 'iti', 'ous', 'ive', 'ize'].sort((a, b) => b.length - a.length);
+  const longest = (w, t) => Object.keys(t).filter(k => w.endsWith(k)).sort((a, b) => b.length - a.length)[0];
+  const memo = new Map();
+  function stem(w) {
+    if (w.length < 3 || w.length > 64) return w;
+    let r = memo.get(w); if (r !== undefined) return r;
+    const o = w;
+    if (w.endsWith('sses')) w = w.slice(0, -2); else if (w.endsWith('ies')) w = w.slice(0, -2); else if (w.endsWith('ss')) { } else if (w.endsWith('s')) w = w.slice(0, -1);
+    let again = false;
+    if (w.endsWith('eed')) { if (m(w.slice(0, -3)) > 0) w = w.slice(0, -1); }
+    else if (w.endsWith('ed') && hasV(w.slice(0, -2))) { w = w.slice(0, -2); again = true; }
+    else if (w.endsWith('ing') && hasV(w.slice(0, -3))) { w = w.slice(0, -3); again = true; }
+    if (again) { if (/(at|bl|iz)$/.test(w)) w += 'e'; else if (dbl(w) && !'lsz'.includes(w[w.length - 1])) w = w.slice(0, -1); else if (m(w) === 1 && cvc(w)) w += 'e'; }
+    if (w.endsWith('y') && hasV(w.slice(0, -1))) w = w.slice(0, -1) + 'i';
+    let k = longest(w, S2); if (k && m(w.slice(0, -k.length)) > 0) w = w.slice(0, -k.length) + S2[k];
+    k = longest(w, S3); if (k && m(w.slice(0, -k.length)) > 0) w = w.slice(0, -k.length) + S3[k];
+    k = S4.find(x => w.endsWith(x)); if (k) { const b = w.slice(0, -k.length); if (m(b) > 1 && (k !== 'ion' || /[st]$/.test(b))) w = b; }
+    if (w.endsWith('e')) { const b = w.slice(0, -1), n = m(b); if (n > 1 || (n === 1 && !cvc(b))) w = b; }
+    if (w.endsWith('ll') && m(w.slice(0, -1)) > 1) w = w.slice(0, -1);
+    memo.set(o, w); return w;
+  }
+  let get, M, X, N; const cuts = [];
+  const WORD = /[\p{L}\p{N}\p{Co}]+(?:\p{M}+[\p{L}\p{N}\p{Co}]*)*/gu;
+  const fold = w => { w = w.toLowerCase(); return /[^\x00-\x7f]/.test(w) ? [...w].map(c => /\p{Script=Latin}/u.test(c) ? c.normalize('NFD').replace(/\p{M}+/gu, '') : c === 'ς' ? 'σ' : c).join('').replace(/\p{M}+/gu, '') : w; };
+  const tokens = s => { const a = []; for (const x of s.matchAll(WORD)) { const w = fold(x[0]), s = stem(w), e = M && M.exact[w]; a.push({ t: e ? '=' + e : s, s, i: x.index, n: x[0].length }); } return a; };   // t: what to look for, s: its stem
+
+  // ---- data
+  const shards = new Map(), files = new Map(), lists = new Map();
+  let pageOf, secOf, secFirst, P = [], S = [];
+  async function init(loader) {
+    get = loader; M = await get('meta.json');
+    // new.json names the chapters completed from the Latin (d = the day). A chapter that also has its sections there (s) stands in a file of its own (n/) and takes the place of the one in t/.
+    // All later paragraphs move up, so the numbers of the main index are shifted while reading it (see base).
+    try { N = await get('new.json'); } catch { N = { pages: {} }; }
+    let para = 1, was = 1, so = 0; secFirst = [];
+    M.pages.forEach((p, pi) => {
+      const [slug, book, ch, title, file, f0] = p, nd = N.pages[slug], nw = nd && nd.s ? nd : null, f = nw ? nw.s : f0; const pg = { i: pi, slug, book, ch, title, file: nw ? 'n/' + slug : 't/' + file, s0: S.length, done: nd && nd.d }; P.push(pg);
+      let len = 0; for (let j = 3; j < f0.length; j += 5) len += f0[j]; if (nw) { cuts.push({ a: was, b: was + len, p0: para, s: so, e: so + f0.length / 5, s0: S.length }); }
+      for (let j = 0; j < f.length; j += 5) { S.push({ i: S.length, o: nw ? j / 5 + 1 : so + j / 5 + 1, page: pg, v1: f[j], v2: f[j + 1], inh: f[j + 2] & 1, scr: f[j + 2] >> 1, n: f[j + 3], words: f[j + 4], p0: para }); secFirst.push(para); para += f[j + 3]; }
+      pg.s1 = S.length; was += len; so += f0.length / 5; if (nw) Object.assign(cuts[cuts.length - 1], { d: para - was, ds: S.length - so, n: para - cuts[cuts.length - 1].p0 });
+    });
+    M.count = para - 1; return M;
+  }
+  const secAt = p => { let a = 0, b = S.length - 1; while (a < b) { const c = (a + b + 1) >> 1; if (secFirst[c] <= p) a = c; else b = c - 1; } while (S[a].n === 0) a--; return S[a]; };
+  const shardNo = t => { const w = M.words; let a = 0, b = w.length - 1; const lt = (x, y) => cmp(x, y) <= 0; while (a < b) { const c = (a + b + 1) >> 1; if (lt(w[c], t)) a = c; else b = c - 1; } return a; };
+  const enc = new TextEncoder(); const cmp = (x, y) => { const a = enc.encode(x), b = enc.encode(y); for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] - b[i]; return a.length - b.length; };
+  const once = (map, k, f) => { if (!map.has(k)) { const p = f(); map.set(k, p); p.catch(() => map.delete(k)); } return map.get(k); };
+  const shard = n => once(shards, n, () => get(`w/${n}.json`));
+  const bin = s => { if (typeof Buffer !== 'undefined') return Buffer.from(s, 'base64'); const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  // number in the main files -> number now, for paragraphs (a, b, d) or sections (s, e, ds); -1 when a new chapter has replaced it. Call with rising numbers.
+  const base = (from, to, by) => { let k = 0, d = 0; return x => { while (k < cuts.length && x >= cuts[k][from]) d = cuts[k++][by]; return k && x < cuts[k - 1][to] ? -1 : x + d; }; };
+  let NI; const newIndex = async () => cuts.length ? NI = NI || await get('n/index.json') : {};
+  function* posts(s) { const a = bin(s); let i = 0, d = 0; const v = () => { let n = 0, k = 0, b; do { b = a[i++]; n |= (b & 127) << k; k += 7; } while (b & 128); return n; }; while (i < a.length) { d += v(); const c = v(), pos = new Array(c); let q = 0; for (let j = 0; j < c; j++) pos[j] = q += v(); yield [d, pos]; } }
+  const list = t => once(lists, t, async () => {     // Map paragraph -> positions
+    const s = t[0] === '=' ? (X = X || await get('x.json'))[t.slice(1)] : (await shard(shardNo(t)))[t], r = new Map(), extra = (await newIndex())[t], at = base('a', 'b', 'd');
+    if (extra) { let c = 0, off = 0; for (const [doc, pos] of posts(extra)) { while (doc >= off + cuts[c].n) off += cuts[c++].n; r.set(cuts[c].p0 + doc - off, pos); } }
+    if (!s) return r;
+    for (const [d, pos] of posts(s)) { const now = at(d); if (now > 0) r.set(now, pos); }
+    return r;
+  });
+  // One phrase: Map paragraph -> times. near = words may stand up to 8 words apart, in any order
+  async function phrase(text, near) {
+    const star = /\*\s*$/.test(text), ts = tokens(text).map(x => x.t); if (!ts.length) return new Map();
+    if (star && ts.length === 1) {
+      const raw = fold(text.replace(/\*/g, '').trim()), out = new Map(), seen = new Set(); let n = shardNo(raw); const take = async t => { if (seen.has(t)) return; seen.add(t); for (const [p, q] of await list(t)) out.set(p, (out.get(p) || 0) + q.length); };
+      for (; n < M.words.length; n++) { if (n > shardNo(raw) && !M.words[n].startsWith(raw)) break; for (const t in await shard(n)) if (t.startsWith(raw)) await take(t); }
+      for (const t in await newIndex()) if (t.startsWith(raw)) await take(t);
+      return out;
+    }
+    const L = await Promise.all(ts.map(list)), out = new Map();
+    const small = L.reduce((a, b, i) => b.size < L[a].size ? i : a, 0);
+    for (const p of L[small].keys()) {
+      const q = L.map(l => l.get(p)); if (q.some(x => !x)) continue;
+      let c = 0;
+      if (ts.length === 1) c = q[0].length;
+      else if (!near) { const sets = q.map(x => new Set(x)); let end = -1; for (const s of q[0]) if (s > end && sets.every((z, i) => z.has(s + i))) { c++; end = s + ts.length - 1; } }
+      else { let end = -1; for (const s of q[small]) if (s > end && q.every(x => x.some(y => Math.abs(y - s) <= 8))) { c++; end = s; } }
+      if (c) out.set(p, c);
+    }
+    return out;
+  }
+  // Any of the phrases. Returns {hits: Map paragraph -> times, by: [{term, paragraphs}]}
+  async function any(terms, near) {
+    const rs = await Promise.all(terms.map(t => phrase(t, near))), hits = new Map();
+    rs.forEach(r => { for (const [p, c] of r) hits.set(p, (hits.get(p) || 0) + c); });
+    return { hits, by: terms.map((t, i) => ({ term: t, n: rs[i].size })) };
+  }
+  const LINK = ['allegor*', 'type', 'typical', 'typify', 'antityp*', 'prefigur*', 'foreshadow*', 'figure', 'foretold', 'foretell'];   // words he uses where he joins the two Testaments
+  // A passage counts when it, or the one right before or after it in the same note, uses such a word
+  const testaments = () => any(LINK, false).then(r => { const out = new Set(r.hits.keys()); for (const p of r.hits.keys()) { const s = secAt(p); if (p > s.p0) out.add(p - 1); if (p + 1 < s.p0 + s.n) out.add(p + 1); } return out; });
+  const text = f => { const r = once(files, f, () => get(f + '.json')); files.delete(f); files.set(f, r); if (files.size > 70) files.delete(files.keys().next().value); return r; };
+  // The section a paragraph stands in, with its words
+  async function section(s) { const f = await text(s.page.file); const r = f.find(x => x[0] === s.o); return { ...s, anchor: r[1], head: r[2], paras: r[3] }; }
+  // The note on a verse: the narrowest section of that chapter that covers it
+  function verse(bk, ch, v) {
+    const ps = P.filter(p => M.books[p.book] === bk && p.ch === ch); let best = null;
+    for (const p of ps) for (let i = p.s0; i < p.s1; i++) { const s = S[i]; if (s.scr || !s.n) continue; if (!v) return s; if (s.v1 && s.v1 <= v && v <= s.v2) { const w = (s.v2 - s.v1) * 10 + s.inh; if (!best || w < best.w) best = { s, w }; } }
+    return best && best.s;
+  }
+  // Sections whose heading holds one of the terms, for ranking
+  let H; const headed = async terms => { if (!H) { H = await get('heads.json'); for (const t in H) { let n = 0; const at = base('s', 'e', 'ds'); H[t] = new Set(H[t].map(d => at(n += d)).filter(x => x >= 0)); } P.forEach(p => p.done && N.pages[p.slug].h?.forEach((x, i) => tokens(x).forEach(k => H[k.s]?.add(p.s0 + i)))); } const out = new Set(); for (const q of terms) { const ts = tokens(q).map(x => x.s).filter(t => H[t]); if (!ts.length) continue; let set = null; for (const t of ts) { const s = H[t]; set = set ? new Set([...set].filter(x => s.has(x))) : s; } set.forEach(x => out.add(x)); } return out; };
+  // The best passages for a question. subject: words for what it is about. angle: words for what it asks about that.
+  // verses: sections whose notes should be read as well. Rare words count more, and so do passages that hold both kinds.
+  async function pick(subject, angle, verses, max = 70) {
+    const sub = await Promise.all(subject.map(t => phrase(t, false))), ang = await Promise.all(angle.map(t => phrase(t, false))), head = await headed(subject);
+    const hits = new Map(), a = new Map(), b = new Map(), w = l => Math.log(1e5 / Math.max(3, l.size)), add = (m, l) => { for (const [p, c] of l) m.set(p, (m.get(p) || 0) + w(l) * (1 + Math.log(c))); };
+    sub.forEach(l => { add(a, l); for (const [p, c] of l) hits.set(p, (hits.get(p) || 0) + c); }); ang.forEach(l => add(b, l));
+    const score = new Map(), cap = x => Math.min(x, 24), near = (m, p, s) => Math.max(p > s.p0 ? m.get(p - 1) || 0 : 0, p + 1 < s.p0 + s.n ? m.get(p + 1) || 0 : 0);
+    for (const [p, x] of a) { const s = secAt(p), y = Math.max(b.get(p) || 0, near(b, p, s) / 2); score.set(p, cap(x) + cap(y) + (x && y ? 6 : 0) + (head.has(s.i) ? 6 : 0)); }
+    for (const s of verses) { const ps = Array.from({ length: s.n }, (_, i) => s.p0 + i), v = p => cap(a.get(p) || 0) + cap(b.get(p) || 0); ps.map(p => [p, v(p)]).sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 6).forEach(([p, x]) => score.set(p, Math.max(score.get(p) || 0, x + 14))); }
+    const per = new Map(), order = [...score.keys()].sort((x, y) => score.get(y) - score.get(x) || x - y), top = [];
+    for (const p of order) { const i = secAt(p).i, n = per.get(i) || 0; if (n >= 6) continue; per.set(i, n + 1); top.push(p); if (top.length >= max) break; }   // no single note may crowd out the rest
+    return { hits, by: subject.map((t, i) => ({ term: t, n: sub[i].size })), score, top };
+  }
+  const book = s => M.books[s.page.book];
+  const ref = s => !s.page.ch ? s.page.title : `${book(s)} ${s.page.ch}${s.v1 ? ':' + s.v1 + (s.v2 > s.v1 ? '-' + s.v2 : '') : ''}`;
+  const url = s => { const stale = (s.anchor === 'vulgate-text' || s.anchor === 'synopsis') && !s.scr && !/^(synopsis|vulgate|summary)/i.test(s.head || ''); return `https://lapide.org/${s.page.slug}.html${s.anchor && !stale ? '#' + s.anchor : ''}`; };
+  // [start, length] of every match in a text, to mark it
+  const is = (x, t) => x.t === t || x.s === t;
+  function marks(str, terms, near) {
+    const tk = tokens(str), out = [];
+    for (const q of terms) {
+      const star = /\*\s*$/.test(q), ts = tokens(q).map(x => x.t); if (!ts.length) continue;
+      if (star) { const raw = fold(q.replace(/\*/g, '').trim()); tk.forEach(x => x.s.startsWith(raw) && out.push([x.i, x.n])); continue; }
+      if (near && ts.length > 1) { tk.forEach((x, i) => { if (ts.some(t => is(x, t)) && ts.every(t => tk.slice(Math.max(0, i - 8), i + 9).some(y => is(y, t)))) out.push([x.i, x.n]); }); continue; }
+      for (let i = 0; i + ts.length <= tk.length; i++) if (ts.every((t, j) => is(tk[i + j], t))) { const z = tk[i + ts.length - 1]; out.push([tk[i].i, z.i + z.n - tk[i].i]); i += ts.length - 1; }
+    }
+    out.sort((a, b) => a[0] - b[0] || b[1] - a[1]); const r = [];
+    for (const x of out) { const l = r[r.length - 1]; if (l && x[0] < l[0] + l[1]) l[1] = Math.max(l[1], x[0] + x[1] - l[0]); else r.push([...x]); } return r;
+  }
+  return { init, verse, headed, pick, any, phrase, testaments, secAt, section, ref, url, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
+})();
+if (typeof module !== 'undefined') module.exports = Search;
