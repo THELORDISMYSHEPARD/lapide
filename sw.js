@@ -1,5 +1,5 @@
 // Keeps the public app on the device. build/public.py fills in the names; a new version gets new names and takes over when the app is next opened.
-const SHELL = 'app-dd1b0d9a9f', BOOK = 'book-d5f1bc36b4', FONTS = 'fonts', FILES = ["app.js", "heads.json", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "meta.json", "new.json", "painting.jpg", "public.js", "search.js", "sources.js", "suggest.json", "topics.js", "x.json"];
+const SHELL = 'app-7745120037', BOOK = 'book-d5f1bc36b4', FONTS = 'fonts', FILES = ["app.js", "heads.json", "icon-180.png", "icon-192.png", "icon-512.png", "index.html", "manifest.webmanifest", "meta.json", "new.json", "painting.jpg", "public.js", "search.js", "sources.js", "suggest.json", "topics.js", "x.json"];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => /^(app|book)-/.test(k) && k !== SHELL && k !== BOOK).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

@@ -291,10 +291,10 @@
     const w = x => x.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim(), rest = (s.head || '').replace(/^Verses?\s[\d\s,–-]+[:.]?/, ''), t = s.paras[0] || '';
     return s.v1 && s.head && (t.startsWith(s.head) || (rest !== s.head && w(rest) && w(t).startsWith(w(rest).slice(0, 24)))) ? `Verse${s.v2 > s.v1 ? `s ${s.v1} to ${s.v2}` : ' ' + s.v1}` : headOf(s);
   }
-  // The first paragraph as in an old book: large first letter, the words of the Bible in gold. The number of the verse stands just above it, so it is not shown twice
+  // The first paragraph: the words of the Bible in gold. The number of the verse stands just above it, so it is not shown twice
   function opening(t, v) {
-    const a = marked(t); if (v && a[0].startsWith(v + '. ')) a[0] = a[0].slice((v + '. ').length); const cap = /^\p{L}/u.test(a[0]), m = /^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(a[0]); if (m) a.splice(0, 1, h('span.lem', null, m[0]), a[0].slice(m[0].length));
-    return h('p.t' + (cap ? '.cap' : ''), null, a);
+    const a = marked(t); if (v && a[0].startsWith(v + '. ')) a[0] = a[0].slice((v + '. ').length); const m = /^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(a[0]); if (m) a.splice(0, 1, h('span.lem', null, m[0]), a[0].slice(m[0].length));
+    return h('p.t', null, a);
   }
   function openSec(s0, p, before) {
     view(Search.ref(s0), async () => {
