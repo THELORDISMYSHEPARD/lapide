@@ -207,12 +207,17 @@ body.res .top .w,#results{max-width:1160px;padding-inline:28px}body.res .top for
 #info{width:min(600px,100%);max-width:none;max-height:none;margin:auto;padding:0 20px 28px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);overflow:auto}#info::backdrop{background:#000a}
 @media(max-width:640px){#info{width:100%;height:100%;border:0;border-radius:0}}
 #info header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;margin:0 -20px;padding:10px 20px;background:var(--bg)}#info header strong{font:600 28px/1.1 "Cormorant Garamond","EB Garamond",serif;color:var(--title)}#info header button{min-height:44px;padding-inline:8px;color:var(--gold);font-weight:700}
-#info h2{font:600 25px/1.15 "Cormorant Garamond","EB Garamond",serif;margin:22px 0 6px;color:var(--title)}#info p{margin:0 0 10px}#info .b{display:block;width:100%;min-height:50px;margin:8px 0;text-align:center}
+#info h2{font:600 25px/1.15 "Cormorant Garamond","EB Garamond",serif;margin:22px 0 6px;color:var(--title)}#info p{margin:0 0 10px}#info h3{margin:14px 0 2px;font-size:20px;color:var(--gold)}#info ol{margin:0 0 10px;padding-inline-start:26px}#inurl{overflow-wrap:anywhere}#info .b{display:block;width:100%;min-height:50px;margin:8px 0;text-align:center}
 #fresh{position:fixed;z-index:60;inset:auto 16px calc(16px + env(safe-area-inset-bottom));max-width:420px;margin:auto;min-height:50px;padding:8px 16px;border-radius:25px;background:var(--gold);color:var(--ongold);font-weight:700;text-align:center;box-shadow:0 4px 18px #000a}#fresh[hidden]{display:none}
 </style>
 <button id="fresh" hidden>A new version is ready. Tap to open it.</button>
 <dialog id="info" aria-labelledby="infot"><header><strong id="infot">Install and about</strong><button id="infox">Close</button></header>
-<div id="install"><h2>Put it on your home screen</h2><button class="b main" id="inbtn" hidden>Install the app</button><p id="inhow"></p></div>
+<div id="install"><h2>Put it on your home screen</h2><button class="b main" id="inbtn" hidden>Install the app</button>
+<p>Address of the app: <b id="inurl"></b></p>
+<h3>iPhone and iPad</h3><ol><li>Open the address in Safari.</li><li>Tap Share, the square with the arrow.</li><li>Tap "Add to Home Screen", then "Add".</li></ol>
+<h3>Android</h3><ol><li>Open the address in Chrome.</li><li>Tap the three dots at the top right.</li><li>Tap "Add to Home screen" or "Install app", then "Install".</li></ol>
+<h3>Computer</h3><p>In Chrome or Edge, click the install button at the right of the address bar.</p>
+<p>Then open the app from its new icon, the gold cross.</p></div>
 <h2>Read without internet</h2><p id="saved" role="status"></p><progress id="bar" max="1" value="0" hidden></progress><button class="b main" id="save" hidden>Save the whole book</button>
 <h2>About the text</h2>
 <p>These are the Bible commentaries of Cornelius a Lapide (1567 to 1637), a Jesuit and professor of Scripture. He wrote in Latin on every book of the Bible except Job and the Psalms.</p>
