@@ -208,7 +208,9 @@ body.res .top .w,#results{max-width:1160px;padding-inline:28px}body.res .top for
 @media(max-width:640px){#info{width:100%;height:100%;border:0;border-radius:0}}
 #info header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;margin:0 -20px;padding:10px 20px;background:var(--bg)}#info header strong{font:600 28px/1.1 "Cormorant Garamond","EB Garamond",serif;color:var(--title)}#info header button{min-height:44px;padding-inline:8px;color:var(--gold);font-weight:700}
 #info h2{font:600 25px/1.15 "Cormorant Garamond","EB Garamond",serif;margin:22px 0 6px;color:var(--title)}#info p{margin:0 0 10px}#info .b{display:block;width:100%;min-height:50px;margin:8px 0;text-align:center}
+#fresh{position:fixed;z-index:60;inset:auto 16px calc(16px + env(safe-area-inset-bottom));max-width:420px;margin:auto;min-height:50px;padding:8px 16px;border-radius:25px;background:var(--gold);color:var(--ongold);font-weight:700;text-align:center;box-shadow:0 4px 18px #000a}#fresh[hidden]{display:none}
 </style>
+<button id="fresh" hidden>A new version is ready. Tap to open it.</button>
 <dialog id="info" aria-labelledby="infot"><header><strong id="infot">Install and about</strong><button id="infox">Close</button></header>
 <div id="install"><h2>Put it on your home screen</h2><button class="b main" id="inbtn" hidden>Install the app</button><p id="inhow"></p></div>
 <h2>Read without internet</h2><p id="saved" role="status"></p><progress id="bar" max="1" value="0" hidden></progress><button class="b main" id="save" hidden>Save the whole book</button>
@@ -217,7 +219,8 @@ body.res .top .w,#results{max-width:1160px;padding-inline:28px}body.res .top for
 <p><b>The English was made by a computer.</b> It comes from <a href="https://www.lapide.org/" target="_blank" rel="noopener">lapide.org</a>, which had the Latin translated by the AI Claude. Passages missing there were added for this app, also by Claude; a note stands on those chapters. No scholar has checked the whole, and there will be mistakes. Compare the Latin on lapide.org before you quote or rely on a passage.</p>
 <p>This is a private project, not an official edition of the Church or of lapide.org. The site releases its text into the public domain (CC0).</p>
 <p>Painting: Henrik Olrik (1830 to 1890), "Sermon on the Mount", St. Matthew's Church, Copenhagen. Made from two photos by Ib Rasmussen, both public domain: <a href="https://commons.wikimedia.org/wiki/File:Sankt_Matthaeus_Kirke_Copenhagen_altarpiece.jpg" target="_blank" rel="noopener">the whole</a> and <a href="https://commons.wikimedia.org/wiki/File:Sankt_Matthaeus_Kirke_Copenhagen_altarpiece_detail1.jpg" target="_blank" rel="noopener">a detail</a>. Cropped, and the colours of Christ made stronger.</p>
-<p>Your searches stay on this device. The letters come from Google Fonts, so your device contacts Google for them until they are stored.</p></dialog>
+<p>Your searches stay on this device. The letters come from Google Fonts, so your device contacts Google for them until they are stored.</p>
+<p>Version of 27 December 2026.</p></dialog>
 <script src="public.js"></script>
 </body>
 </html>
