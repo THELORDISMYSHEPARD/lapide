@@ -302,7 +302,7 @@
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, o.head)); }   // headings that stand alone just above this one
       return [...(before || []), ...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), warn && h('p.note', null, warn), filled(s.page), h('div.act', null, out(Search.url(s), 'On lapide.org'), h('button', { onclick: () => openPage(s.page) }, 'Whole chapter')),
         ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, i ? h('p.t', null, marked(t)) : opening(t, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); const f = foot(q, s, t);
-          if (aim) d.append(...f); else if (f.length > 2 || ask) { const b = h('button', { onclick: () => { b.parentNode.remove(); d.append(...f); f[f.length - 1].firstChild.hidden = !ask; } }, f.length > 2 ? 'Sources and summary' : 'Short summary'); d.append(h('div.act', null, b)); } return d; }),
+          if (aim) d.append(...f); else if (f.length > 2 || ask) { const b = h('button', { onclick: () => { b.parentNode.remove(); d.append(...f); f[f.length - 1].firstChild.hidden = !ask; } }, f.length > 2 ? (ask ? 'Sources and summary' : 'Sources') : 'Short summary'); d.append(h('div.act', null, b)); } return d; }),
         h('div.nav', null, a ? h('button.b', { onclick: jump(a) }, `Before: ${Search.ref(a)}`) : h('span'), b && h('button.b', { onclick: jump(b) }, `Next: ${Search.ref(b)}`))].filter(Boolean);
     });
   }
