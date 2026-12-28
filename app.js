@@ -20,6 +20,21 @@
 
   const wide = matchMedia('(min-width:1000px),(min-width:680px) and (any-pointer:fine)');   // the PC layout, the same line stands in index.html
 
+  // ---- the back button of the phone or the browser. Every layer that is open (results, list, reader) has its own step in the history, so Back closes one layer and only on the home screen leaves the app
+  let steps = 0, waiting = 0, queued = false;
+  const layers = () => (menu === 'mc' ? 2 : menu ? 1 : 0) + stack.length + (document.body.classList.contains('res') ? 1 + (!wide.matches && !$('bp').hidden) : 0);
+  function sync() {   // later in the same moment, so that closing one thing and opening another counts as one change
+    if (queued) return; queued = true; queueMicrotask(() => {
+      queued = false; if (waiting) return; const n = layers();
+      try { if (n < steps) { waiting = setTimeout(() => { waiting = 0; steps = history.state?.d || 0; }, 1500); history.go(n - steps); } else while (steps < n) { history.pushState({ d: steps + 1 }, ''); steps++; } } catch { clearTimeout(waiting); waiting = 0; }
+    });
+  }
+  addEventListener('popstate', e => {
+    const own = waiting; clearTimeout(waiting); waiting = 0; steps = e.state?.d || 0;
+    if (!own) for (let i = layers(); i > steps; i--) { if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (stack.length) { stack.pop(); draw(false); } else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
+    sync();
+  });
+
   // ---- start page
   // ---- "Open a book": the list of books, then its chapters, with a search bar on top
   const OLD = { '1 Samuel': '1 Kings in the Latin Bible', '2 Samuel': '2 Kings in the Latin Bible', '1 Kings': '3 Kings in the Latin Bible', '2 Kings': '4 Kings in the Latin Bible', '1 Chronicles': '1 Paralipomenon', '2 Chronicles': '2 Paralipomenon', Ezra: '1 Esdras', Nehemiah: '2 Esdras', Tobit: 'Tobias', 'Song of Songs': 'Canticle of Canticles', Sirach: 'Ecclesiasticus', Hosea: 'Osee', Obadiah: 'Abdias', Micah: 'Micheas', Zephaniah: 'Sophonias', Haggai: 'Aggeus', Revelation: 'Apocalypse' };
@@ -30,9 +45,9 @@
     return [...num.map(p => ({ text: 'Chapter ' + p.ch, group: rest.length ? 'Chapters' : '', go: go(p) })), ...rest.map(p => ({ text: p.title.replace(name + ': ', ''), group: num.length ? 'Introductions and more' : '', go: go(p) }))];
   };
   function choose(i) { picked = i; }
-  function close() { menu = ''; $('drop').hidden = true; $('mb').setAttribute('aria-expanded', false); }
+  function close() { sync(); menu = ''; $('drop').hidden = true; $('mb').setAttribute('aria-expanded', false); }
   function openMenu(id) {
-    if (menu === id) return close(); close(); menu = id; $('mb').setAttribute('aria-expanded', true); $('db').hidden = id === 'mb'; $('drop').hidden = false; const b = id === 'mb';
+    if (menu === id) return close(); close(); menu = id; sync(); $('mb').setAttribute('aria-expanded', true); $('db').hidden = id === 'mb'; $('drop').hidden = false; const b = id === 'mb';
     $('ds').value = ''; $('ds').placeholder = b ? 'Search the books' : 'Search the chapters'; $('ds').setAttribute('aria-label', $('ds').placeholder); $('dl').setAttribute('aria-label', b ? 'Books' : 'Chapters'); fill();
     const on = $('dl').querySelector('[aria-selected=true]'); $('dl').scrollTop = on ? on.offsetTop - $('dl').offsetTop - 60 : 0;
     $('dt').textContent = b ? 'Choose a book' : Search.M.books[picked]; if (!wide.matches) $('dx').focus({ preventScroll: true }); else { $('drop').scrollIntoView({ block: 'nearest' }); if (matchMedia('(pointer:fine)').matches) $('ds').focus(); }   // on a phone the keyboard stays down until the bar is tapped
@@ -51,11 +66,37 @@
   addEventListener('pointerdown', e => { if (menu && !e.target.closest('#mb,#drop')) close(); });
   const answers = () => (store.get('lapide-answers') || []).filter(x => x?.q && x.text), searches = () => { const a = answers().map(x => x.q); return (store.get('lapide-recent') || []).filter(x => typeof x === 'string' && !a.includes(x)); };   // questions used to stand among the searches
   function recent() {
+    places();
     const r = searches(), a = answers(); $('recent').hidden = !r.length; $('rec').replaceChildren(...r.map(q => h('button.b', { onclick: () => go(q) }, q)));
     $('asked').hidden = !a.length || $('askbox').hidden; $('askl').replaceChildren(...a.map(x => h('button.b', { dir: 'auto', onclick: () => answer(x.q, x) }, x.q)));
   }
+  // ---- the last places and the bookmarks. A place is a note of a chapter, and in it the paragraph at the top of the screen and how far into it
+  function places() { const p = lastRead()[0]; $('cont').hidden = !p; $('contp').textContent = p ? p.ref : ''; $('marks').hidden = !p && !marks().length; }
+  function lastRead() { return (store.get('lapide-places') || []).filter(x => x?.slug); }
+  function marks() { return (store.get('lapide-marks') || []).filter(x => x?.slug); }
+  const samePlace = (a, b) => a.slug === b.slug && a.n === b.n;
+  function place() {
+    const v = stack[stack.length - 1], r = $('reader'); if (!v?.s || !v.nodes || $('rb').firstChild !== v.nodes[0]) return null;
+    const line = r.scrollTop + 70, ps = [...$('rb').querySelectorAll('.para')], i = Math.max(0, ps.findIndex(p => p.offsetTop + p.offsetHeight > line)), p = ps[i], s = v.s;
+    return { slug: s.page.slug, n: s.i - s.page.s0, ref: Search.ref(s), head: headOf(s).slice(0, 90), i, f: p ? Math.max(0, Math.round(1000 * (line - p.offsetTop) / p.offsetHeight) / 1000) : 0 };
+  }
+  function toPlace(p) { const e = $('rb').querySelectorAll('.para')[p.i]; if (e && (p.i || p.f)) $('reader').scrollTop = e.offsetTop + p.f * e.offsetHeight - 70; }
+  function keepPlace() { const p = place(); if (p) store.set('lapide-places', [p, ...lastRead().filter(x => x.slug !== p.slug)].slice(0, 6)); }
+  async function openPlace(p) {
+    try { await ready; } catch { return; } const g = Search.P.find(x => x.slug === p.slug); if (!g) return; const at = Search.S[g.s0 + p.n], ok = x => x && x.i < g.s1 && x.n;
+    openSec(ok(at) && Search.ref(at) === p.ref ? at : Search.S.slice(g.s0, g.s1).find(x => x.n && Search.ref(x) === p.ref) || (ok(at) ? at : Search.S.slice(g.s0, g.s1).find(x => x.n)), undefined, null, p);   // a correction of the text can move the notes of a chapter
+  }
+  const toggle = p => { const m = marks(), on = m.some(x => samePlace(x, p)); store.set('lapide-marks', on ? m.filter(x => !samePlace(x, p)) : [p, ...m]); }, ribbon = (b, p) => { const on = marks().some(x => samePlace(x, p)); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Remove the bookmark' : 'Bookmark this place'); };
+  $('bm').onclick = () => { const p = place(); if (p) { toggle(p); ribbon($('bm'), p); } };
+  $('cont').onclick = () => { const p = lastRead()[0]; if (p) openPlace(p); };
+  $('marks').onclick = () => view('Bookmarks', () => {
+    const line = (p, mark) => { const b = mark && h('button.bm', null); if (b) { b.append($('bm').firstElementChild.cloneNode(true)); b.onclick = () => { toggle(p); ribbon(b, p); }; ribbon(b, p); } return h('div.pl', null, h('button', { onclick: () => openPlace(p) }, p.ref, p.head !== p.ref && h('small', null, p.head)), b); }, m = marks(), l = lastRead();
+    return [h('h2.ct', null, 'Bookmarks'), ...(m.length ? m.map(p => line(p, true)) : [h('p.vs', null, 'While you read, tap the ribbon at the top to keep a place.')]), ...(l.length ? [h('h2', null, 'Last read'), ...l.map(p => line(p))] : [])];
+  }, true);
+  let settle, across = innerWidth; addEventListener('resize', () => { if (innerWidth === across) return; across = innerWidth; const p = place(), l = lastRead()[0]; if (p && l && samePlace(p, l)) { clearTimeout(settle); toPlace(l); } });   // turning the phone keeps the line
+  $('reader').addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(keepPlace, 300); }, { passive: true }); document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlace(); }); addEventListener('pagehide', keepPlace);
   recent();
-  $('hb').onclick = () => $('home').click(); $('home').onclick = () => { run++; close(); $('results').hidden = true; $('start').hidden = false; document.body.classList.remove('res'); st.terms = []; st.ask = false; if (qjob) qjob.abort(); $('ans').hidden = true; $('q').value = $('aq').value = ''; askPlace(false); recent(); scrollTo(0, 0); document.querySelector('main').scrollTop = 0; };
+  $('hb').onclick = () => $('home').click(); $('home').onclick = () => { run++; close(); $('results').hidden = true; $('start').hidden = false; document.body.classList.remove('res'); sync(); st.terms = []; st.ask = false; if (qjob) qjob.abort(); $('ans').hidden = true; $('q').value = $('aq').value = ''; askPlace(false); recent(); scrollTo(0, 0); document.querySelector('main').scrollTop = 0; };
 
   // ---- searching
   $('f').onsubmit = async e => { e.preventDefault(); $('q').blur(); if (mic?.active()) { sending = true; try { await mic.stop(); } catch { } setTimeout(() => { sending = false; }, 800); } note(''); sent = $('q').value; go(sent); };
@@ -147,7 +188,7 @@
     remember(q); await show(true);
   }
   async function show(top) {
-    const id = ++run; list.key = null; askPlace(st.ask ? $('ans') : null); $('q').value = st.ask ? '' : st.q; $('aq').value = ''; $('start').hidden = true; $('results').hidden = false; document.body.classList.add('res'); $('filter').value = st.filter; $('sort').value = st.sort; shutBooks(); if (Search.M) bookName();
+    const id = ++run; list.key = null; askPlace(st.ask ? $('ans') : null); $('q').value = st.ask ? '' : st.q; $('aq').value = ''; $('start').hidden = true; $('results').hidden = false; document.body.classList.add('res'); sync(); $('filter').value = st.filter; $('sort').value = st.sort; shutBooks(); if (Search.M) bookName();
     if (top) { $('count').textContent = st.ask ? '' : 'Searching the whole book…'; $('list').replaceChildren(); $('chips').replaceChildren(); $('adds').replaceChildren(); scrollTo(0, 0); }
     try {
       await ready; let r = await Search.any(st.terms, st.near);
@@ -192,14 +233,14 @@
   function bookName() { $('bf').textContent = st.books.length ? [...st.books].sort((a, b) => a - b).map(b => Search.M.books[b]).join(', ') : 'All books'; $('bf').classList.toggle('on', !!st.books.length); }
   // On a PC the list of books is always open, at the side
   wide.onchange = () => shutBooks();
-  function shutBooks() { if (wide.matches && hits.size) return openBooks(); $('bp').hidden = true; $('bf').setAttribute('aria-expanded', false); }
+  function shutBooks() { sync(); if (wide.matches && hits.size) return openBooks(); $('bp').hidden = true; $('bf').setAttribute('aria-expanded', false); }
   function openBooks() {
     const c = new Map(st.books.map(b => [b, 0])); let group = ''; for (const p of hits.keys()) if (inPart(p)) { const b = Search.secAt(p).page.book; c.set(b, (c.get(b) || 0) + 1); }
     const set = l => { st.books = l; bl.forEach(([b, e]) => e.setAttribute('aria-checked', b < 0 ? !l.length : l.includes(b))); bookName(); refresh(); };
     const row = (b, text, k) => h('button', { role: 'checkbox', 'aria-checked': (b < 0 ? !st.books.length : st.books.includes(b)) + '', onclick: () => set(b < 0 ? [] : st.books.includes(b) ? st.books.filter(x => x !== b) : [...st.books, b]) }, text, h('small', null, n(k)));
     const bl = [[-1, row(-1, 'All books', [...c.values()].reduce((a, b) => a + b, 0))], ...[...c].sort((a, b) => a[0] - b[0]).map(([b, k]) => [b, row(b, Search.M.books[b], k)])];
     $('bl').replaceChildren(...bl.flatMap(([b, e]) => { const g = b < 1 ? '' : b < ntFrom ? 'Old Testament' : 'New Testament', l = g && g !== group ? h('p.lab', null, g) : null; group = g; return l ? [l, e] : [e]; }));
-    $('bp').hidden = false; $('bf').setAttribute('aria-expanded', true); $('bl').scrollTop = 0;
+    $('bp').hidden = false; sync(); $('bf').setAttribute('aria-expanded', true); $('bl').scrollTop = 0;
   }
   $('bf').onclick = () => $('bp').hidden ? openBooks() : shutBooks(); $('bd').onclick = () => { shutBooks(); $('bf').focus({ preventScroll: true }); $('bf').scrollIntoView({ block: 'nearest' }); };
   $('bp').onkeydown = e => { if (e.key === 'Escape') { shutBooks(); $('bf').focus(); } };
@@ -270,13 +311,14 @@
 
   // ---- the reader
   const stack = [];
-  function view(title, build) { const r = $('reader'); if (stack.length) stack[stack.length - 1].y = r.scrollTop; stack.push({ title, build, y: 0 }); draw(true); }
+  function view(title, build, live) { const r = $('reader'); if (stack.length) stack[stack.length - 1].y = r.scrollTop; stack.push({ title, build, live, y: 0 }); draw(true); }
   async function draw(fresh) {
-    const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; if (!v) return; $('rt').textContent = v.title;
-    if (!v.nodes) { $('rb').replaceChildren(h('p.msg', null, 'Opening…')); r.scrollTop = 0; try { v.nodes = await v.build(); } catch { v.nodes = null; if (stack[stack.length - 1] === v) $('rb').replaceChildren(h('p.msg', null, 'This page did not load. Check your connection, then go back and open it again.')); return; } if (stack[stack.length - 1] !== v) return; }
-    $('rb').replaceChildren(...v.nodes); if (fresh) { const a = $('rb').querySelector('.aim'); if (a) a.scrollIntoView(); if (a) r.scrollTop -= 70; $('back').focus({ preventScroll: true }); } else r.scrollTop = v.y;
+    const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = true; if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
+    if (!v.nodes) { $('rb').replaceChildren(h('p.msg', null, 'Opening…')); r.scrollTop = 0; try { v.nodes = await v.build(v); } catch { v.nodes = null; if (stack[stack.length - 1] === v) $('rb').replaceChildren(h('p.msg', null, 'This page did not load. Check your connection, then go back and open it again.')); return; } if (stack[stack.length - 1] !== v) return; }
+    $('rb').replaceChildren(...v.nodes); if (fresh) { const a = $('rb').querySelector('.aim'); if (a) a.scrollIntoView(); if (a) r.scrollTop -= 70; if (v.pos) toPlace(v.pos); $('back').focus({ preventScroll: true }); } else r.scrollTop = v.y;
+    if (v.s) { $('bm').hidden = false; ribbon($('bm'), place()); keepPlace(); }
   }
-  $('back').onclick = () => { stack.pop(); draw(false); };
+  $('back').onclick = () => { keepPlace(); stack.pop(); draw(false); };
   addEventListener('keydown', e => { if (e.key === 'Escape' && stack.length) $('back').click(); });
   const headOf = s => s.head || (s.scr ? 'Bible text' : 'Opening note');
   // Chapters that lapide.org leaves incomplete and that were filled in from the Latin (build/completed.json)
@@ -296,11 +338,11 @@
     const a = marked(t); if (v && a[0].startsWith(v + '. ')) a[0] = a[0].slice((v + '. ').length); const m = /^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(a[0]); if (m) a.splice(0, 1, h('span.lem', null, m[0]), a[0].slice(m[0].length));
     return h('p.t', null, a);
   }
-  function openSec(s0, p, before) {
-    view(Search.ref(s0), async () => {
+  function openSec(s0, p, before, pos) {
+    view(Search.ref(s0), async v => {
       const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); openSec(x); }, label = labelOf(s);
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, o.head)); }   // headings that stand alone just above this one
-      return [...(before || []), ...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), warn && h('p.note', null, warn), filled(s.page), h('div.act', null, out(Search.url(s), 'On lapide.org'), h('button', { onclick: () => openPage(s.page) }, 'Whole chapter')),
+      v.s = s; v.pos = pos; return [...(before || []), ...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), warn && h('p.note', null, warn), filled(s.page), h('div.act', null, out(Search.url(s), 'On lapide.org'), h('button', { onclick: () => openPage(s.page) }, 'Whole chapter')),
         ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, i ? h('p.t', null, marked(t)) : opening(t, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); const f = foot(q, s, t);
           if (aim) d.append(...f); else if (f.length > 2 || ask) { const b = h('button', { onclick: () => { b.parentNode.remove(); d.append(...f); f[f.length - 1].firstChild.hidden = !ask; } }, f.length > 2 ? (ask ? 'Sources and summary' : 'Sources') : 'Short summary'); d.append(h('div.act', null, b)); } return d; }),
         h('div.nav', null, a ? h('button.b', { onclick: jump(a) }, `Before: ${Search.ref(a)}`) : h('span'), b && h('button.b', { onclick: jump(b) }, `Next: ${Search.ref(b)}`))].filter(Boolean);
@@ -400,4 +442,5 @@ THE PASSAGES, each starting with its tag:
   const hot = window.claude?.hot; hot?.snapshot(() => ({ v: 1, st: { ...st, by: undefined }, draft: $('q').value, question: $('aq').value, book: picked }));
   const boot = d => { if (d?.book >= 0) { picked = d.book; if (!$('mb').disabled) choose(picked); } if (d?.st?.ask && d.st.q) { const old = (store.get('lapide-answers') || []).find(x => x?.q === d.st.q); if (old) answer(d.st.q, old); else $('aq').value = d.st.q; } else if (d?.st?.terms?.length) { Object.assign(st, d.st); show(true); } else if (d?.draft) $('q').value = d.draft; if (d?.question) { $('aq').value = d.question; $('askbox').hidden && askShow(true); } };
   hot?.ready ? hot.ready(boot) : boot(hot?.data);
+  steps = history.state?.d || 0; sync();   // after a reload the app is at home again, the old steps go
 }
