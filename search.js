@@ -139,6 +139,26 @@ const Search = (() => {
     out.sort((a, b) => a[0] - b[0] || b[1] - a[1]); const r = [];
     for (const x of out) { const l = r[r.length - 1]; if (l && x[0] < l[0] + l[1]) l[1] = Math.max(l[1], x[0] + x[1] - l[0]); else r.push([...x]); } return r;
   }
-  return { init, verse, headed, pick, any, phrase, testaments, secAt, section, ref, url, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
+  // Where a long paragraph can be divided on the screen: a list of [from, to] that together are the whole paragraph, letter for letter. Only between two sentences, best where a new point begins, if possible not inside a quotation
+  const SHORT = /(?:^|[\s(\["“—])(?:Sts?|SS|chs?|chap|chaps|vv?|vers|Ps|cf|etc|Cor|Gen|Exod|Matt|Rom|Isa|Jer|pp?|nn?|q|qq|c|b|bk|lib|vol|no|nos|art|Dr|Fr|Mr|Rev|Ven|Bl|Epist|Ep|Hom|Serm|Tract|tom|fol|viz|ibid|sq|seq|ff|[A-Z]|[a-z])\.$/i;
+  const POINT = /^["“(]?(?:(?:First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth|Eleventh|Twelfth)(?:ly\b|[,:])|(?:Lastly|Finally|Moreover|Furthermore|Morally|Allegorically|Tropologically|Anagogically|Symbolically|Mystically|Note|Objection)\b|You will (?:say|ask|object)|I (?:answer|reply|respond)\b|\d{1,2}[.)] )/;
+  const TURN = /^(?:Again|Hence|Therefore|Thus|But|Now|Wherefore|Accordingly|For this reason)\b/;
+  function parts(t) {
+    if (t.length < 700) return [[0, t.length]];
+    const lem = (/^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(t) || [''])[0].length, at = [[0, 0]]; let quote = false, depth = 0, from = 0;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (c === '“') quote = true; else if (c === '”') quote = false; else if (c === '"') quote = i + 1 < t.length && /\S/.test(t[i + 1]) && (!i || /[\s(\[—-]/.test(t[i - 1])); else if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth = Math.max(0, depth - 1);
+      if (!/\s/.test(c) || !i || /\s/.test(t[i - 1])) continue; const m = /[.!?]["”'’)\]]{0,3}$/.exec(t.slice(Math.max(0, i - 5), i)); if (!m) continue;
+      let j = i; while (j < t.length && /\s/.test(t[j])) j++; const next = t.slice(j, j + 40), last = t.slice(from, i); if (j >= t.length) break;
+      if (!/^["“‘'(\[—]*\s?[\p{Lu}\d]/u.test(next) || (/^\d/.test(next) && !/^\d{1,2}[.)] /.test(next)) || SHORT.test(last) || /^\(?\d+\.$/.test(last)) continue;
+      from = j; if (last.length < 25 || j < lem) continue;
+      at.push([j, .15 + (quote ? .9 : 0) + (depth ? 2 : 0) - (POINT.test(next) ? .6 : TURN.test(next) ? .2 : 0)]);
+    }
+    at.push([t.length, 0]); const best = [0], back = [0];
+    for (let k = 1; k < at.length; k++) { best[k] = Infinity; for (let i = k - 1; i >= 0; i--) { const L = at[k][0] - at[i][0], x = best[i] + at[k][1] + ((L - 450) / 450) ** 2 + (L < 190 ? 1.2 : 0); if (x < best[k]) { best[k] = x; back[k] = i; } if (L > 4000 && best[k] < Infinity) break; } }
+    const r = []; for (let k = at.length - 1; k; k = back[k]) r.unshift([at[back[k]][0], at[k][0]]); return r;
+  }
+  return { init, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, url, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
 })();
 if (typeof module !== 'undefined') module.exports = Search;

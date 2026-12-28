@@ -21,8 +21,8 @@
   const wide = matchMedia('(min-width:1000px),(min-width:680px) and (any-pointer:fine)');   // the PC layout, the same line stands in index.html
 
   // ---- the back button of the phone or the browser. Every layer that is open (results, list, reader) has its own step in the history, so Back closes one layer and only on the home screen leaves the app
-  let steps = 0, waiting = 0, queued = false;
-  const layers = () => (menu === 'mc' ? 2 : menu ? 1 : 0) + stack.length + (document.body.classList.contains('res') ? 1 + (!wide.matches && !$('bp').hidden) : 0);
+  let steps = 0, waiting = 0, queued = false, tip = null;   // tip: closes the small thing that is open in the reader, the text size or the choice of what to share
+  const layers = () => (menu === 'mc' ? 2 : menu ? 1 : 0) + stack.length + (tip ? 1 : 0) + (document.body.classList.contains('res') ? 1 + (!wide.matches && !$('bp').hidden) : 0);
   function sync() {   // later in the same moment, so that closing one thing and opening another counts as one change
     if (queued) return; queued = true; queueMicrotask(() => {
       queued = false; if (waiting) return; const n = layers();
@@ -31,7 +31,7 @@
   }
   addEventListener('popstate', e => {
     const own = waiting; clearTimeout(waiting); waiting = 0; steps = e.state?.d || 0;
-    if (!own) for (let i = layers(); i > steps; i--) { if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (stack.length) { stack.pop(); draw(false); } else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
+    if (!own) for (let i = layers(); i > steps; i--) { if (tip) tip(); else if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (stack.length) { stack.pop(); draw(false); } else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
     sync();
   });
 
@@ -277,7 +277,7 @@
     catch { wait.replaceWith(h('button.b.more', { onclick: e => { e.target.remove(); page(box, ps, from); } }, 'These pages did not load. Try again')); return; }
     if (from + 10 < ps.length) box.append(h('button.b.more', { onclick: e => { e.target.remove(); page(box, ps, from + 10); } }, `Show ${Math.min(10, ps.length - from - 10)} more of ${n(ps.length - from - 10)}`));
   }
-  const marked = (text, off = 0) => { const a = []; let i = 0; for (const [s, l] of Search.marks(text, st.terms, st.near)) { a.push(text.slice(i, s), h('mark', null, text.slice(s, s + l))); i = s + l; } a.push(text.slice(i)); return a; };
+  const marked = (text, from = 0, to = text.length, ms = Search.marks(text, st.terms, st.near)) => { const a = []; let i = from; for (const [s, l] of ms) { const x = Math.max(s, from), y = Math.min(s + l, to); if (x >= y) continue; a.push(text.slice(i, x), h('mark', null, text.slice(x, y))); i = y; } a.push(text.slice(i, to)); return a; };
   // The part of the passage with the most marks, cut at sentence ends where there is one
   const ABBR = /(?:^|[\s(\["“])(?:Sts?|SS|chs?|chap|vv?|Ps|cf|Cf|etc|Cor|Gen|pp?|n|q|c|b|bk|vol|no|art|Dr|Fr|[A-Z])\.$/;   // a full stop that ends no sentence
   const ends = x => [...x.matchAll(/[.!?;:]["”']?(?=\s+\S)/g)].filter(m => !ABBR.test(x.slice(0, m.index + 1))).map(m => m.index + m[0].length);
@@ -320,15 +320,21 @@
 
   // ---- the reader
   const stack = [];
-  function view(title, build, live) { const r = $('reader'); if (stack.length) stack[stack.length - 1].y = r.scrollTop; stack.push({ title, build, live, y: 0 }); draw(true); }
+  function view(title, build, live) { tip?.(); const r = $('reader'); if (stack.length) stack[stack.length - 1].y = r.scrollTop; stack.push({ title, build, live, y: 0 }); draw(true); }
   async function draw(fresh) {
-    const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = true; if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
+    const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = $('aa').hidden = true; if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
     if (!v.nodes) { $('rb').replaceChildren(h('p.msg', null, 'Opening…')); r.scrollTop = 0; try { v.nodes = await v.build(v); } catch { v.nodes = null; if (stack[stack.length - 1] === v) $('rb').replaceChildren(h('p.msg', null, 'This page did not load. Check your connection, then go back and open it again.')); return; } if (stack[stack.length - 1] !== v) return; }
     $('rb').replaceChildren(...v.nodes); if (fresh) { const a = $('rb').querySelector('.aim'); if (a) a.scrollIntoView(); if (a) r.scrollTop -= 70; if (v.pos) toPlace(v.pos); $('back').focus({ preventScroll: true }); } else r.scrollTop = v.y;
-    if (v.s) { $('bm').hidden = false; ribbon($('bm'), place()); keepPlace(); }
+    if (v.s) { $('bm').hidden = $('aa').hidden = false; ribbon($('bm'), place()); keepPlace(); }
   }
-  $('back').onclick = () => { keepPlace(); stack.pop(); draw(false); };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && stack.length) $('back').click(); });
+  $('back').onclick = () => { tip?.(); keepPlace(); stack.pop(); draw(false); };
+  // ---- the size of the text, kept for the next time. The line that is being read stays where it is
+  const SIZES = [.86, 1, 1.14, 1.28, 1.45]; let size = SIZES.includes(store.get('lapide-size')) ? store.get('lapide-size') : 1;
+  function resize(x) { const p = place(); size = x; document.documentElement.style.setProperty('--fs', x); const i = SIZES.indexOf(x); $('s1').disabled = !i; $('s2').disabled = i === SIZES.length - 1; $('sn').textContent = `Text size ${i + 1} of ${SIZES.length}`; if (p) toPlace(p); }
+  $('s1').onclick = () => { resize(SIZES[SIZES.indexOf(size) - 1]); store.set('lapide-size', size); }; $('s2').onclick = () => { resize(SIZES[SIZES.indexOf(size) + 1]); store.set('lapide-size', size); }; resize(size);
+  $('aa').onclick = () => { if (!$('sz').hidden) return tip(); tip?.(); $('sz').hidden = false; $('aa').setAttribute('aria-expanded', true); tip = () => { tip = null; $('sz').hidden = true; $('aa').setAttribute('aria-expanded', false); sync(); }; sync(); };
+  $('reader').addEventListener('pointerdown', e => { if (!$('sz').hidden && !e.target.closest('#sz,#aa')) tip(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && stack.length) tip ? tip() : $('back').click(); });
   const headOf = s => s.head || (s.scr ? 'Bible text' : 'Opening note');
   // Chapters that lapide.org leaves incomplete and that were filled in from the Latin (build/completed.json)
   const filled = p => p.done ? h('p.note', null, `On the website this ${p.ch ? 'chapter' : 'part'} has missing or shortened passages. Claude translated them from the Latin on ${p.done} and added them here.`) : null;
@@ -343,17 +349,40 @@
     return s.v1 && s.head && (t.startsWith(s.head) || (rest !== s.head && w(rest) && w(t).startsWith(w(rest).slice(0, 24)))) ? `Verse${s.v2 > s.v1 ? `s ${s.v1} to ${s.v2}` : ' ' + s.v1}` : headOf(s);
   }
   // The first paragraph: the words of the Bible in gold. The number of the verse stands just above it, so it is not shown twice
-  function opening(t, v) {
-    const a = marked(t); if (v && a[0].startsWith(v + '. ')) a[0] = a[0].slice((v + '. ').length); const m = /^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(a[0]); if (m) a.splice(0, 1, h('span.lem', null, m[0]), a[0].slice(m[0].length));
-    return h('p.t', null, a);
+  function opening(a, v) {
+    if (v && a[0].startsWith(v + '. ')) a[0] = a[0].slice((v + '. ').length); const m = /^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(a[0]); if (m) a.splice(0, 1, h('span.lem', null, m[0]), a[0].slice(m[0].length));
+    return a;
+  }
+  // A long paragraph stands in short ones. Only the screen is divided, the text and its numbers stay as they are
+  const short = (t, first, v) => { const ms = Search.marks(t, st.terms, st.near); return Search.parts(t).map(([a, b], k) => { const x = marked(t, a, b, ms); return h('p.t', null, first && !k ? opening(x, v) : x); }); };
+  // ---- share a passage: on the phone its own share window, on a PC a copy. Nothing goes through Claude
+  const APP = 'https://thelordismyshepard.github.io/lapide/';
+  const linkTo = (s, i) => `${APP}#${s.page.slug}/${s.i - s.page.s0}/${i}/${encodeURIComponent(Search.ref(s).replace(/ /g, '_')).replace(/%3A/g, ':')}`;
+  async function send(b, text) {
+    const say = x => { const old = b.textContent; b.textContent = x; setTimeout(() => { if (b.textContent === x) b.textContent = old; }, 2500); };
+    if (!wide.matches && navigator.share) try { await navigator.share({ text }); return true; } catch (e) { if (e.name === 'AbortError') return false; }   // not allowed here: copy it
+    try { await navigator.clipboard.writeText(text); say('Copied'); return true; } catch { }
+    const x = h('textarea', { style: 'position:fixed;top:0;opacity:0' }); x.value = text; b.after(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { } x.remove(); b.focus({ preventScroll: true }); say(ok ? 'Copied' : 'Copying is not allowed here'); return ok;
+  }
+  function sharer(d, t, s, i) {
+    const cuts = Search.parts(t), word = wide.matches ? 'Copy' : 'Share', btn = h('button', null, word);
+    const text = on => { let x = ''; on.forEach((k, j) => x += (j ? on[j - 1] === k - 1 ? '\n\n' : '\n\n[…]\n\n' : '') + t.slice(...cuts[k]).trim()); const l = Sources.editor(s.page.slug, t); return `${x}\n\nCornelius a Lapide on ${Search.ref(s)}${l ? ' (may include words of a later editor)' : ''}\nEnglish made by a computer from the Latin\n${linkTo(s, i)}`; };
+    btn.onclick = () => {
+      if (cuts.length < 2) return send(btn, text([0]));
+      tip?.(); const ps = [...d.querySelectorAll('p.t')], on = new Set(), row = btn.parentNode, all = cuts.map((x, k) => k), go = h('button.b', { onclick: async () => { if (await send(go, text(on.size ? all.filter(k => on.has(k)) : all)) && !wide.matches) tip?.(); } });
+      const name = () => { go.textContent = on.size ? `${word} ${plural(on.size, 'part')}` : `${word} all of it`; }, bar = h('div.pickbar', null, h('p.lab', null, 'Tap the parts you want.'), h('div.row', null, go, h('button.b.no', { onclick: () => tip() }, 'Close')));
+      ps.forEach((p, k) => { p.setAttribute('role', 'checkbox'); p.setAttribute('aria-checked', 'false'); p.tabIndex = 0; p.onclick = () => { if (getSelection().toString()) return; on.has(k) ? on.delete(k) : on.add(k); p.setAttribute('aria-checked', on.has(k) + ''); name(); }; p.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); p.onclick(); } }; });
+      name(); row.hidden = true; row.after(bar); d.classList.add('pick'); tip = () => { tip = null; bar.remove(); row.hidden = false; d.classList.remove('pick'); ps.forEach(p => { ['role', 'aria-checked', 'tabindex'].forEach(x => p.removeAttribute(x)); p.onclick = p.onkeydown = null; }); sync(); }; sync();
+    };
+    return btn;
   }
   function openSec(s0, p, before, pos) {
     view(Search.ref(s0), async v => {
       const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); openSec(x); }, label = labelOf(s);
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, o.head)); }   // headings that stand alone just above this one
       v.s = s; v.pos = pos; return [...(before || []), ...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), warn && h('p.note', null, warn), filled(s.page), h('div.act', null, out(Search.url(s), 'On lapide.org'), h('button', { onclick: () => openPage(s.page) }, 'Whole chapter')),
-        ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, i ? h('p.t', null, marked(t)) : opening(t, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); const f = foot(q, s, t);
-          if (aim) d.append(...f); else if (f.length > 2 || ask) { const b = h('button', { onclick: () => { b.parentNode.remove(); d.append(...f); f[f.length - 1].firstChild.hidden = !ask; } }, f.length > 2 ? (ask ? 'Sources and summary' : 'Sources') : 'Short summary'); d.append(h('div.act', null, b)); } return d; }),
+        ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)), f = foot(q, s, t), act = h('div.act', null, sharer(d, t, s, i)); d.append(act);
+          if (aim) d.append(...f); else if (f.length > 2 || ask) { const b = h('button', { onclick: () => { b.remove(); d.append(...f); f[f.length - 1].firstChild.hidden = !ask; } }, f.length > 2 ? (ask ? 'Sources and summary' : 'Sources') : 'Short summary'); act.prepend(b); } return d; }),
         h('div.nav', null, a ? h('button.b', { onclick: jump(a) }, `Before: ${Search.ref(a)}`) : h('span'), b && h('button.b', { onclick: jump(b) }, `Next: ${Search.ref(b)}`))].filter(Boolean);
     });
   }
@@ -451,5 +480,10 @@ THE PASSAGES, each starting with its tag:
   const hot = window.claude?.hot; hot?.snapshot(() => ({ v: 1, st: { ...st, by: undefined }, draft: $('q').value, question: $('aq').value, book: picked }));
   const boot = d => { if (d?.book >= 0) { picked = d.book; if (!$('mb').disabled) choose(picked); } if (d?.st?.ask && d.st.q) { const old = (store.get('lapide-answers') || []).find(x => x?.q === d.st.q); if (old) answer(d.st.q, old); else $('aq').value = d.st.q; } else if (d?.st?.terms?.length) { Object.assign(st, d.st); show(true); } else if (d?.draft) $('q').value = d.draft; if (d?.question) { $('aq').value = d.question; $('askbox').hidden && askShow(true); } };
   hot?.ready ? hot.ready(boot) : boot(hot?.data);
+  function fromLink() {
+    const m = /^#([\w-]+)\/(\d+)\/(\d+)\/(.+)$/.exec(location.hash); if (!m) return; history.replaceState(history.state, '', location.pathname + location.search);
+    let ref; try { ref = decodeURIComponent(m[4]).replace(/_/g, ' '); } catch { return; } openPlace({ slug: m[1], n: +m[2], i: +m[3], f: 0, ref });
+  }
+  fromLink(); addEventListener('hashchange', fromLink);
   steps = history.state?.d || 0; sync();   // after a reload the app is at home again, the old steps go
 }
