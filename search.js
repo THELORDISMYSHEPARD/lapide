@@ -125,7 +125,6 @@ const Search = (() => {
   }
   const book = s => M.books[s.page.book];
   const ref = s => !s.page.ch ? s.page.title : `${book(s)} ${s.page.ch}${s.v1 ? ':' + s.v1 + (s.v2 > s.v1 ? '-' + s.v2 : '') : ''}`;
-  const url = s => { const stale = (s.anchor === 'vulgate-text' || s.anchor === 'synopsis') && !s.scr && !/^(synopsis|vulgate|summary)/i.test(s.head || ''); return `https://lapide.org/${s.page.slug}.html${s.anchor && !stale ? '#' + s.anchor : ''}`; };
   // [start, length] of every match in a text, to mark it
   const is = (x, t) => x.t === t || x.s === t;
   function marks(str, terms, near) {
@@ -206,6 +205,6 @@ const Search = (() => {
   }
   // Names as the old Catholic Bibles write them, and as this translation mostly does
   const OLDNAMES = Object.fromEntries('noe Noah|elias Elijah|eliseus Elisha|isaias Isaiah|jeremias Jeremiah|osee Hosea|josue Joshua|ezechias Hezekiah|sion Zion|nabuchodonosor Nebuchadnezzar|messias Messiah|sophonias Zephaniah|aggeus Haggai|abdias Obadiah|micheas Micah|zacharias Zechariah|malachias Malachi|habacuc Habakkuk|ezechiel Ezekiel|moyses Moses|roboam Rehoboam|jeroboam Jeroboam|josaphat Jehoshaphat|melchisedech Melchizedek|melchisedec Melchizedek|heva Eve|gedeon Gideon|jephte Jephthah|booz Boaz|cham Ham|sem Shem|achab Ahab|jezabel Jezebel|esdras Ezra|nehemias Nehemiah|tobias Tobit|jonas Jonah|core Korah|holofernes Holofernes|assuerus Ahasuerus|sennacherib Sennacherib|manasses Manasseh|ozias Uzziah|achaz Ahaz|josias Josiah|sedecias Zedekiah|joachin Jehoiachin|absalom Absalom|abner Abner|isboseth Ishbosheth|rachel Rachel|rebecca Rebekah|cis Kish|phinees Phinehas|nabuzardan Nebuzaradan|antichrist Antichrist|sabbath Sabbath|osanna Hosanna|pasch Passover'.split('|').map(x => x.split(' ')).filter(([a, b]) => a !== b.toLowerCase()));
-  return { init, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, url, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
+  return { init, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
 })();
 if (typeof module !== 'undefined') module.exports = Search;

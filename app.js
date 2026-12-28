@@ -404,7 +404,7 @@
     view(Search.ref(s0), async v => {
       const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); openSec(x); }, label = labelOf(s);
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, o.head)); }   // headings that stand alone just above this one
-      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => openPage(s.page) }, 'Whole chapter'), before, out(Search.url(s), 'lapide.org')), warn && h('p.note', null, warn), filled(s.page),
+      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => openPage(s.page) }, 'Whole chapter'), before), warn && h('p.note', null, warn), filled(s.page),
         ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); d.append(more(d, q, t, s, i)); return d; }),
         h('div.nav', null, a ? h('button.b', { onclick: jump(a) }, `Before: ${Search.ref(a)}`) : h('span'), b && h('button.b', { onclick: jump(b) }, `Next: ${Search.ref(b)}`))].filter(Boolean);
     });
@@ -424,7 +424,7 @@
     const t = s.paras[p - s.p0]; let x = t; if (t.length > 2600) { const m = Search.marks(t, terms, st.near)[0] || [0], a = Math.max(0, m[0] - 1000); x = (a ? '…' : '') + t.slice(a, a + 2500) + '…'; }
     return `[P${p}] ${Search.ref(s)}${links?.has(p) ? ' (may link the Testaments)' : ''}${Sources.editor(s.page.slug, t) ? ' (may include a later editor\'s words)' : ''}\n${x}`;
   }
-  const copier = (text, src) => async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text.replace(/\[(P\d+(?:\s*[,;]\s*P?\d+)*)\]/g, (m, a) => '(' + a.match(/\d+/g).map(x => src.get(+x)).filter(Boolean).map(x => `${x.ref}, ${Search.url(x.s)}`).join('; ') + ')').replace(/^## /gm, '')); b.textContent = 'Copied'; } catch { b.textContent = 'Copying is not allowed here'; } };
+  const copier = (text, src) => async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text.replace(/\[(P\d+(?:\s*[,;]\s*P?\d+)*)\]/g, (m, a) => '(' + a.match(/\d+/g).filter(x => src.has(+x)).map(x => { const { s, ref } = src.get(+x); return `${ref}, ${linkTo(s, x - s.p0)}`; }).join('; ') + ')').replace(/^## /gm, '')); b.textContent = 'Copied'; } catch { b.textContent = 'Copying is not allowed here'; } };
 
   // ---- a question in plain words
   let qjob = null, last = null;
