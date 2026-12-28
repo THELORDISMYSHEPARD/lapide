@@ -205,6 +205,32 @@ const Search = (() => {
   }
   // Names as the old Catholic Bibles write them, and as this translation mostly does
   const OLDNAMES = Object.fromEntries('noe Noah|elias Elijah|eliseus Elisha|isaias Isaiah|jeremias Jeremiah|osee Hosea|josue Joshua|ezechias Hezekiah|sion Zion|nabuchodonosor Nebuchadnezzar|messias Messiah|sophonias Zephaniah|aggeus Haggai|abdias Obadiah|micheas Micah|zacharias Zechariah|malachias Malachi|habacuc Habakkuk|ezechiel Ezekiel|moyses Moses|roboam Rehoboam|jeroboam Jeroboam|josaphat Jehoshaphat|melchisedech Melchizedek|melchisedec Melchizedek|heva Eve|gedeon Gideon|jephte Jephthah|booz Boaz|cham Ham|sem Shem|achab Ahab|jezabel Jezebel|esdras Ezra|nehemias Nehemiah|tobias Tobit|jonas Jonah|core Korah|holofernes Holofernes|assuerus Ahasuerus|sennacherib Sennacherib|manasses Manasseh|ozias Uzziah|achaz Ahaz|josias Josiah|sedecias Zedekiah|joachin Jehoiachin|absalom Absalom|abner Abner|isboseth Ishbosheth|rachel Rachel|rebecca Rebekah|cis Kish|phinees Phinehas|nabuzardan Nebuzaradan|antichrist Antichrist|sabbath Sabbath|osanna Hosanna|pasch Passover'.split('|').map(x => x.split(' ')).filter(([a, b]) => a !== b.toLowerCase()));
-  return { init, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
+  // How the heading of a note is shown: v = its verses, t = its title. Only the screen changes, the text stays as it is.
+  // No capitals throughout, no number twice, not the whole note as a title. Where the website has only a number, the first words of the note stand there
+  const SMALL = new Set('a an the and but or nor for of in on at to by from with as'.split(' ')), ROMAN = /^(?=[IVXLC])(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/, NUM = /^(?:(?:verses?|vers?\.|v\.)\s*)?(\d+(?:\s*(?:,\s*and|,|and|to|-|–)\s*\d+)*)(?!\d|\p{L})\s*(?:\(continued\))?\s*[:.,;—–-]*\s*/iu;
+  function calm(x) {
+    if (!/\p{Lu}{2}/u.test(x)) return x;
+    return x.replace(/\p{L}[\p{L}\p{M}]*(?:['’]\p{L}+)*/gu, (w, i) => {
+      if (w !== w.toUpperCase() || ROMAN.test(w) || w === 'O') return w; const l = w.toLowerCase(), start = !i || /[.:!?"“(\[—]\s*["“]?$/.test(x.slice(0, i));
+      if (w.length === 1 && l !== 'a') return w; return !start && SMALL.has(l) ? l : l[0].toUpperCase() + l.slice(1);
+    });
+  }
+  function title(head, first = '', verse = true, whole = false, most = 90) {
+    let t = (head || '').trim().replace(whole ? /\.\.\.$/ : /\s*\S*\.\.\.$/, '…'), v = '', m = verse && NUM.exec(t); const bare = x => { for (let k; (k = NUM.exec(x));) x = x.slice(k[0].length); return x; };
+    if (m) { const n = m[1].match(/\d+/g).map(Number); v = n.length < 2 ? n[0] + '' : / to |-|–/.test(m[1]) || n.every((x, i) => !i || x === n[i - 1] + 1) ? `${n[0]}–${n[n.length - 1]}` : n.join(', '); t = m[0].length < t.length ? bare(t) : ''; }
+    if (whole) return { v, t: calm(t).trim(), own: false };   // over the note itself: every word of the heading
+    const text = bare(first.trim()), own = !t || (t.length > 60 && text.startsWith(t.replace(/\W*\S*$/, ''))); if (v && own) t = text.slice(0, 700);
+    const shout = /^[^\p{Ll}]*\p{Lu}{2}/u.test(t);
+    if (own || shout) t = t.replace(/\s*\([^()]*\p{Ll}[^()]*\)/gu, '');
+    const d = /\s*(?:—|--|\s–\s)\s*/u.exec(t); if (d && d.index > 3) { const a = t.slice(0, d.index), b = t.slice(d.index + d[0].length); if (own || /[.!?]["”]?$/.test(a) || /^\p{Ll}/u.test(b) || t.length > most) t = a; }
+    const e = v && ((shout && (/^[^\p{Ll}]{8,}?(?=[\s,.;:]+\p{Ll})/u.exec(t) || /^[^\p{Ll}]{8,}?[.!?](?=\s+\p{Lu}\p{Ll})/u.exec(t))) || (own && !d && (/^["“][^"”]{8,}["”]/.exec(t) || /^.{12,}?[.!?](?=\s+["“]?\p{Lu})/u.exec(t)))); if (e) t = e[0];
+    t = t.replace(/^["“]([^"”]+)["”]\W*$/, '$1'); t = calm(t).replace(/\s+/g, ' ').replace(/ ([,;:.!?])/g, '$1').trim();
+    if (t.length > most) { let c = t.slice(0, most), k = Math.max(...[...c.matchAll(/[,;:.!?](?=\s)/g)].map(x => x.index), 0); if (k < most * .45) k = c.lastIndexOf(' '); t = t.slice(0, k).replace(/[\s,;:.–—-]+$/, '') + '…'; }
+    if ((t.match(/\(/g) || []).length > (t.match(/\)/g) || []).length) t = t.slice(0, t.lastIndexOf('(')).trim() + '…';
+    if (!ROMAN.test(t.replace(/\.$/, ''))) t = t.replace(/[\s,;:.—–-]+$/, '');
+    t = t.replace(/(?:[,;:]?\s(?:and|or|the|of|a))+…?$/i, '…');
+    return { v, t, own: !!v && own };
+  }
+  return { init, title, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
 })();
 if (typeof module !== 'undefined') module.exports = Search;
