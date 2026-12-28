@@ -185,6 +185,8 @@ const Search = (() => {
     list.forEach((w, i) => { if (Math.abs(w.length - q.length) > 4 || ones(sets[i] ^ mine) > wide) return; const d = apart(q, w, max, la); if (d <= max) out.push([i, d, d + .05 * Math.log2(i + 2)]); });
     return out.sort((x, y) => x[2] - y[2]).filter(([i]) => { const k = list[i].split(' ').map(stem).join(' '); return !seen.has(k) && seen.add(k); }).slice(0, many);
   }
+  // The commonest words are not in suggest.json, so that they are not offered while typing. Inside a phrase ("free wil") they are needed
+  const COMMON = 'the and of to in that is not with for from his was are this will all who which by he it as be but have has their them they him her she our your you when what where whom whose because been before after against without within into upon under over through until unto between among above also even ever every each both either neither nor only other others own same such than then there therefore these those though thus while would should could might must shall may can cannot had were how why first second third fourth fifth many much more most some any few us own himself themselves itself say says said again always'.split(' ');
   // For a term that finds nothing or next to nothing: [{term, n}], words of the book it may stand for, with the passages each really finds. list: the words and phrases of suggest.json, words: the same in small letters
   async function instead(term, list, words) {
     const q = words.plain(term).trim(); if (/[*\d]/.test(q) || !/^[a-z' -]+$/.test(q)) return []; const have = (await phrase(term, false)).size, ws = q.split(/[\s-]+/), out = new Map(), key = t => tokens(t).map(x => x.s).join(' '), name = w => { const [, x, end] = /^(.*?)('s)?$/.exec(w), i = words.single.indexOf(x); return i < 0 ? w : words.singles[i] + (end || ''); };
@@ -193,9 +195,11 @@ const Search = (() => {
     if (have > 2) return [];
     for (const [i, d] of closest(q, words.all, 4)) await add(list[i], d);
     if (ws.length > 1 && ws.some(w => /[^s]s$/.test(w))) await add(ws.map(w => w.replace(/([^s])s$/, "$1's")).map(name).join(' '), .2);   // the lords prayer
+    const wide = words.wide = words.wide || [...COMMON, ...words.single];
+    if (ws.length === 1) for (let i = 3; i <= q.length - 3; i++) { const a = q.slice(0, i), b = q.slice(i); if (wide.includes(a) && wide.includes(b)) await add(name(a) + ' ' + name(b), .6); }   // freewill
     if (ws.length > 1 && ws.length < 7) {   // word by word: those the book does not know, or, if it knows them all, any one of them
       const known = await Promise.all(ws.map(async w => w.length < 3 || (await phrase(w, false)).size > 0)), all = known.every(x => x); let tries = [[[], 0]];
-      const alt = ws.map((w, i) => known[i] && !all ? [[name(w), 0]] : [...(known[i] ? [[name(w), 0]] : []), ...closest(w, words.single, 3).filter(([j]) => words.single[j] !== w).map(([j, d]) => [words.singles[j], d])]);
+      const alt = ws.map((w, i) => known[i] && !all ? [[name(w), 0]] : [...(known[i] ? [[name(w), 0]] : []), ...closest(w, wide, 3).filter(([j]) => wide[j] !== w).map(([j, d]) => [name(wide[j]), d])]);
       if (alt.every(a => a.length)) { for (const a of alt) tries = tries.flatMap(([t, d]) => a.map(([w, e]) => [[...t, w], d + e])).sort((x, y) => x[1] - y[1]).slice(0, 10); for (const [t, d] of tries) if (d) await add(t.join(' '), d); }
     }
     const r = [...out.values()].filter(x => !have || (x.n >= 10 * have && x.d <= 1)).map(x => ({ ...x, s: x.d - .14 * Math.log2(x.n) })).sort((x, y) => x.s - y.s); return r.filter(x => x.s <= r[0].s + .5).slice(0, 3);   // near in letters, and frequent in the book
