@@ -37,5 +37,7 @@
     busy = false; $('bar').hidden = true; await draw(); if (bad) say('Saving stopped. Check the internet and the free space on this device, then tap "Go on saving".');
   };
   $('inbtn').onclick = async () => { const a = ask; ask = null; await a.prompt(); draw(); };
+  // Opened from its own icon the app is installed: no steps for that any more, and the button says only "About"
+  const shown = matchMedia('(display-mode: standalone)'), own = () => { const on = shown.matches || navigator.standalone === true; $('install').hidden = on; $('more').textContent = $('infot').textContent = on ? 'About' : 'Install and about'; }; own(); shown.addEventListener('change', own);
   $('more').onclick = () => { draw(); box.showModal(); box.scrollTop = 0; }; $('infox').onclick = () => box.close();
 }

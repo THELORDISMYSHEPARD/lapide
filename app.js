@@ -412,9 +412,11 @@
     view(Search.ref(s0), async v => {
       const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); openSec(x); }, label = labelOf(s);
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, headOf(o, true))); }   // headings that stand alone just above this one
+      // the notes before and after: in the same chapter their verse, or else the name of the chapter. Always one line
+      const near = async (x, word) => { if (!x) return h('span'); const t = x.page !== s.page ? pageName(x.page) : x.v1 ? verses(x.v2 > x.v1 ? `${x.v1}–${x.v2}` : x.v1 + '') : titleOf(await Search.section(x)).t.replace(/^(Vulgate Text):.*/, '$1'), e = h('button.b.' + word.toLowerCase(), { onclick: jump(x) }, h('span', null, t)); e.setAttribute('aria-label', `${word}: ${x.page !== s.page || x.v1 ? Search.ref(x) : t}`); return e; }, nav = [await near(a, 'Before'), await near(b, 'Next')];
       v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => openPage(s.page) }, 'Whole chapter'), before), warn && h('p.note', null, warn), filled(s.page),
         ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); d.append(more(d, q, t, s, i)); return d; }),
-        h('div.nav', null, a ? h('button.b', { onclick: jump(a) }, `Before: ${Search.ref(a)}`) : h('span'), b && h('button.b', { onclick: jump(b) }, `Next: ${Search.ref(b)}`))].filter(Boolean);
+        h('div.nav', null, nav)].filter(Boolean);
     });
   }
   // A Bible verse: Lapide's own note on it, and the verse itself in the Douay-Rheims Bible
