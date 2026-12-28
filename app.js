@@ -126,16 +126,17 @@
   };
   $('q').addEventListener('input', e => { if (e.isTrusted) { base = $('q').value; said = guess = ''; if (!mic?.active()) note(''); } });
   const same = (a, b) => Search.tokens(a).map(x => x.t).join(' ') === Search.tokens(b).map(x => x.t).join(' ');
+  let hint = null;   // a verse that can mean more than one book, or a chapter that does not exist
   async function go(q) {
     q = q.trim().replace(/["“”]/g, '').replace(/[.!,?؟]+$/, '').replace(/(\d)\s*,?\s*verses?\s+(\d)/i, '$1:$2'); if (!q) return; await ready;   // spoken words end with a full stop, and people say "chapter 6 verse 3"
-    const v = Sources.verse(q); if (v) return openVerse(v);
+    const v = Sources.verse(q), y = v ? null : Sources.typed(q, Search.apart); if (v || y?.v) { $('q').blur(); return openVerse(v || y.v); }
     const parts = q.split(/\s*(?:,|\||\bor\b)\s*/i).filter(Boolean), t = TOPICS.find(t => same(t.name, q)) || TOPICS.find(t => parts.some(p => same(t.core[0], p)));
-    return search(q, parts, t ? [...t.core, ...t.more].filter(x => !parts.some(p => same(p, x))) : []);   // only what was typed; the related words wait under "Add more words"
+    hint = y; return search(q, parts, t ? [...t.core, ...t.more].filter(x => !parts.some(p => same(p, x))) : []);   // only what was typed; the related words wait under "Add more words"
   }
   // ---- suggestions while typing: earlier searches, books and chapters, topics, then words and phrases of the book itself (suggest.json, the most frequent first)
-  let wordlist = [], wordjob = null, sug = [], at = -1;
+  let known = null, wordlist = [], wordjob = null, sug = [], at = -1;
   const plain = x => x.normalize('NFD').replace(/\p{M}+/gu, '').replace(/[’‘]/g, "'").replace(/["“”.]/g, '').toLowerCase().replace(/\s+/g, ' ').trimStart();
-  const loadWords = () => wordjob = wordjob || fetch('suggest.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(l => { wordlist = l.map(t => ({ t, p: plain(t) })); if (document.activeElement === $('q') && $('q').value) suggest(); }).catch(() => { wordjob = null; });   // without it the other suggestions still work
+  const loadWords = () => wordjob = wordjob || fetch('suggest.json').then(r => { if (!r.ok) throw 0; return r.json(); }).then(l => { wordlist = l.map(t => ({ t, p: plain(t) })); const s = wordlist.filter(w => !/[ -]/.test(w.p)); known = { plain, all: wordlist.map(w => w.p), single: s.map(w => w.p), singles: s.map(w => w.t) }; if (document.activeElement === $('q') && $('q').value) suggest(); }).catch(() => { wordjob = null; });   // without it the other suggestions still work
   function offers(v) {
     const [, front, part] = /^(.*(?:[,|]|\bor\s)\s*)?(.*)$/is.exec(v), q = plain(part), res = [], begins = x => x.startsWith(q) || x.includes(' ' + q); if (q.trim().length < 2) return [];
     const add = (text, note, go) => { if (!res.some(r => same(r.text, text))) res.push({ text, note, go: go || (() => { $('q').blur(); goto((front || '') + text); }) }); }, goto = x => { $('q').value = sent = x; go(x); };
@@ -143,12 +144,14 @@
       const M = Search.M, ch = /^(.+?) (\d*)$/.exec(q), b = ch ? M.books.findIndex(x => plain(x) === ch[1]) : -1, chapters = Search.P.filter(p => p.ch && p.book === b && String(p.ch).startsWith(ch[2]));
       if (chapters.length) return chapters.map(p => ({ text: `${M.books[b]} ${p.ch}`, note: 'Chapter', go: () => { $('q').blur(); openPage(p); } }));
     }
+    const y = !front && /\d/.test(q) && (v => v ? { v } : Sources.typed(part, Search.apart))(Sources.verse(part.trim())); if (y) return (y.v ? [y.v] : y.maybe || []).map(b => ({ text: b.label, note: b.alts[0].v ? 'Verse' : 'Chapter', go: () => { hush(); $('q').blur(); $('q').value = ''; openVerse(b); } }));
     if (!front) searches().filter(x => plain(x).startsWith(q) && plain(x) !== q).slice(0, 2).forEach(x => add(x, 'Searched before'));
     if (!front && Search.M) Search.M.books.filter((b, i) => Search.P.some(p => p.book === i && p.ch) && (begins(plain(b)) || (OLD[b] && !/Latin/.test(OLD[b]) && begins(plain(OLD[b]))))).slice(0, 4).forEach(b => add(b, 'Book', () => fillIn(b + ' ')));
     TOPICS.filter(t => begins(plain(t.name))).sort((a, b) => plain(b.name).startsWith(q) - plain(a.name).startsWith(q)).slice(0, 3).forEach(t => add(t.name));
     for (const w of wordlist) { if (res.length >= 8) break; if (w.p.startsWith(q)) add(w.t); }
     const last = /^(.*\s)(\S{3,})$/s.exec(part);   // a longer line or a question: finish its last word and let the reader go on
     if (!res.length && last) { const l = plain(last[2]); for (const w of wordlist) { if (res.length >= 5) break; if (!w.t.includes(' ') && w.p.startsWith(l) && w.p !== l) add(w.t, '', () => fillIn((front || '') + last[1] + w.t + ' ')); } }
+    if (!res.length && known && q.trim().length > 3) for (const [i] of Search.closest(q.trim(), known.all, 3)) add(wordlist[i].t, 'Did you mean');
     return res;
   }
   function fillIn(v) { $('q').value = base = v; said = guess = ''; $('q').focus(); suggest(); }
@@ -182,20 +185,31 @@
   function askOpen(e) { const b = e.currentTarget; askPlace($('list')); b.hidden = true; $('aq').value = st.q; $('aq').focus(); }
   const foreign = q => /(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Hebrew}])\p{L}/u.test(q);
   const remember = q => { const r = (store.get('lapide-recent') || []).filter(x => typeof x === 'string' && x !== q); store.set('lapide-recent', [q, ...r].slice(0, 8)); };
+  const forget = q => store.set('lapide-recent', (store.get('lapide-recent') || []).filter(x => x !== q));
   async function search(q, terms, more) {
     if (qjob) qjob.abort(); $('ans').hidden = true;
     Object.assign(st, { q, terms: [...terms], more: [...more], near: false, filter: 'all', books: [], ask: false }); addsShow(false);
     remember(q); await show(true);
   }
   async function show(top) {
-    const id = ++run; list.key = null; askPlace(st.ask ? $('ans') : null); $('q').value = st.ask ? '' : st.q; $('aq').value = ''; $('start').hidden = true; $('results').hidden = false; document.body.classList.add('res'); sync(); $('sort').value = st.sort; shutBooks(); if (Search.M) bookName();
+    const id = ++run; $('dym').hidden = true; list.key = null; askPlace(st.ask ? $('ans') : null); $('q').value = st.ask ? '' : st.q; $('aq').value = ''; $('start').hidden = true; $('results').hidden = false; document.body.classList.add('res'); sync(); $('sort').value = st.sort; shutBooks(); if (Search.M) bookName();
     if (top) { $('count').textContent = st.ask ? '' : 'Searching the whole book…'; $('list').replaceChildren(); $('chips').replaceChildren(); $('adds').replaceChildren(); scrollTo(0, 0); }
     try {
       await ready; let r = await Search.any(st.terms, st.near);
       if (!r.hits.size && !st.near && st.terms.some(t => Search.tokens(t).length > 1)) { r = await Search.any(st.terms, true); if (r.hits.size) st.near = true; }
       if (id !== run) return; hits = r.hits; st.by = r.by; st.key = st.terms.join('|') + st.near; heads = null;
-      $('side').hidden = st.ask && !hits.size; shutBooks(); words(); refresh();
+      $('side').hidden = st.ask && !hits.size; shutBooks(); words(); refresh(); mean(id);
     } catch (e) { if (id === run) { $('count').textContent = 'The search could not finish.'; $('list').replaceChildren(h('p.msg', null, 'Part of the book did not load. Check your connection, then try again.'), h('button.b', { onclick: () => show(true) }, 'Try again')); } }
+  }
+  // "Did you mean": only offered, the search itself never changes a word
+  async function mean(id) {
+    const box = $('dym'); box.hidden = true; box.replaceChildren(); if (st.ask) return; const h0 = hint, one = (text, note, onclick) => h('button.chip', { onclick }, text, note && h('b', null, note)), put = (w, l) => { box.append(h('span', null, w), ...l); box.hidden = false; };
+    if (h0?.maybe) put('Did you mean', h0.maybe.map(b => one(b.label, '', () => { forget(st.q); openVerse(b); }))); else if (h0?.note) put(h0.note, []); if (h0) return;
+    await loadWords(); if (!known) return; const low = st.terms.map((t, i) => [t, st.by?.[i]?.n || 0]);
+    for (const [t, k] of low) {
+      const l = await Search.instead(t, wordlist.map(w => w.t), known); if (id !== run) return; if (!l.length) continue;
+      put(box.childElementCount ? 'and' : k > 2 ? 'Mostly written' : 'Did you mean', l.map(x => one(x.term, n(x.n), () => { if (!k) forget(st.q); const q = st.terms.map(y => y === t ? x.term : y).join(', '); go(q); })));
+    }
   }
   // The × on a word. Without its last word a search is over: back to the start page. Under an answer only the list of passages goes
   function drop(t) { if (!st.terms.includes(t)) return; if (st.terms.length === 1 && !st.ask) return $('home').click(); st.terms = st.terms.filter(x => x !== t); st.more.unshift(t); show(); }

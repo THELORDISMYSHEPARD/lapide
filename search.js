@@ -159,6 +159,49 @@ const Search = (() => {
     for (let k = 1; k < at.length; k++) { best[k] = Infinity; for (let i = k - 1; i >= 0; i--) { const L = at[k][0] - at[i][0], x = best[i] + at[k][1] + ((L - 450) / 450) ** 2 + (L < 190 ? 1.2 : 0); if (x < best[k]) { best[k] = x; back[k] = i; } if (L > 4000 && best[k] < Infinity) break; } }
     const r = []; for (let k = at.length - 1; k; k = back[k]) r.unshift([at[back[k]][0], at[k][0]]); return r;
   }
-  return { init, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, url, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
+  // How far a typed word is from a word of the book. Mistakes people really make cost little: two letters changed about, a doubled letter, a wrong vowel, c for k
+  const ear = x => x.replace(/ph/g, 'f'), CLASS = {}; ['aeiouy', 'ckqsxz', 'td', 'bp', 'vwf', 'gj', 'mn'].forEach((g, i) => [...g].forEach(c => CLASS[c] = i + 1));
+  const alike = (x, y) => x === y ? 0 : CLASS[x] && CLASS[x] === CLASS[y] ? .6 : 1, lone = s => Array.from(s, (c, i) => c === s[i - 1] || c === s[i + 1] ? .4 : c === 'h' || c === ' ' || c === "'" || (c === 'e' && i === s.length - 1) ? .6 : 1);
+  let r0 = new Float64Array(80), r1 = new Float64Array(80), r2 = new Float64Array(80);
+  function apart(a, b, max, A1) {
+    a = ear(a); b = ear(b); const A = a.length, L = b.length; if (Math.abs(A - L) > 3 || L > 70) return 9; const la = A1 || lone(a), lb = lone(b); r1[0] = 0; for (let j = 1; j <= L; j++) r1[j] = r1[j - 1] + lb[j - 1];
+    for (let i = 1; i <= A; i++) {
+      const x = a[i - 1], ca = la[i - 1]; let low = r2[0] = r1[0] + ca;
+      for (let j = 1; j <= L; j++) {
+        const y = b[j - 1]; let v = r1[j - 1] + alike(x, y), w = r1[j] + ca; if (w < v) v = w; w = r2[j - 1] + lb[j - 1]; if (w < v) v = w;
+        if (i > 1 && j > 1 && x === b[j - 2] && y === a[i - 2] && (w = r0[j - 2] + .7) < v) v = w; r2[j] = v; if (v < low) low = v;
+      }
+      if (low > max) return 9; const t = r0; r0 = r1; r1 = r2; r2 = t;
+    }
+    return r1[L] + (a[0] !== b[0] ? .5 : 0);
+  }
+  // which letters a word has, as bits: words with too many different letters need no closer look
+  const bits = w => { let m = 0; for (let i = 0; i < w.length; i++) { const c = w.charCodeAt(i) - 97; if (c >= 0 && c < 26) m |= 1 << c; } return m; }, letters = new WeakMap();
+  const ones = x => { x -= (x >>> 1) & 0x55555555; x = (x & 0x33333333) + ((x >>> 2) & 0x33333333); return (((x + (x >>> 4)) & 0xf0f0f0f) * 0x1010101) >>> 24; };
+  const slack = n => n < 3 ? 0 : n < 4 ? .4 : n < 5 ? .8 : n < 7 ? 1.3 : n < 9 ? 1.8 : 2.4;
+  // The words of the list (small letters, the most frequent first) that a misspelled word may stand for: [place in the list, distance], the likeliest first, no two forms of one word
+  function closest(q, list, many = 4) {
+    const max = slack(q.length), out = [], seen = new Set(); if (!max) return out; let sets = letters.get(list); if (!sets) letters.set(list, sets = Int32Array.from(list, w => bits(ear(w)))); const e = ear(q), mine = bits(e), la = lone(e), wide = Math.floor(max / .6) * 2;
+    list.forEach((w, i) => { if (Math.abs(w.length - q.length) > 4 || ones(sets[i] ^ mine) > wide) return; const d = apart(q, w, max, la); if (d <= max) out.push([i, d, d + .05 * Math.log2(i + 2)]); });
+    return out.sort((x, y) => x[2] - y[2]).filter(([i]) => { const k = list[i].split(' ').map(stem).join(' '); return !seen.has(k) && seen.add(k); }).slice(0, many);
+  }
+  // For a term that finds nothing or next to nothing: [{term, n}], words of the book it may stand for, with the passages each really finds. list: the words and phrases of suggest.json, words: the same in small letters
+  async function instead(term, list, words) {
+    const q = words.plain(term).trim(); if (/[*\d]/.test(q) || !/^[a-z' -]+$/.test(q)) return []; const have = (await phrase(term, false)).size, ws = q.split(/[\s-]+/), out = new Map(), key = t => tokens(t).map(x => x.s).join(' '), name = w => { const [, x, end] = /^(.*?)('s)?$/.exec(w), i = words.single.indexOf(x); return i < 0 ? w : words.singles[i] + (end || ''); };
+    const add = async (t, d) => { const k = key(t); if (k === key(term) || out.has(k)) return; const r = await phrase(t, false), n = r.size || (ws.length > 1 ? (await phrase(t, true)).size : 0); if (n) out.set(k, { term: t, n, d }); };
+    if (ws.some(w => OLDNAMES[w])) { await add(ws.map(w => OLDNAMES[w] || name(w)).join(' '), 0); const o = [...out.values()].filter(x => x.n >= 3 * have); if (o.length || have) return o; }
+    if (have > 2) return [];
+    for (const [i, d] of closest(q, words.all, 4)) await add(list[i], d);
+    if (ws.length > 1 && ws.some(w => /[^s]s$/.test(w))) await add(ws.map(w => w.replace(/([^s])s$/, "$1's")).map(name).join(' '), .2);   // the lords prayer
+    if (ws.length > 1 && ws.length < 7) {   // word by word: those the book does not know, or, if it knows them all, any one of them
+      const known = await Promise.all(ws.map(async w => w.length < 3 || (await phrase(w, false)).size > 0)), all = known.every(x => x); let tries = [[[], 0]];
+      const alt = ws.map((w, i) => known[i] && !all ? [[name(w), 0]] : [...(known[i] ? [[name(w), 0]] : []), ...closest(w, words.single, 3).filter(([j]) => words.single[j] !== w).map(([j, d]) => [words.singles[j], d])]);
+      if (alt.every(a => a.length)) { for (const a of alt) tries = tries.flatMap(([t, d]) => a.map(([w, e]) => [[...t, w], d + e])).sort((x, y) => x[1] - y[1]).slice(0, 10); for (const [t, d] of tries) if (d) await add(t.join(' '), d); }
+    }
+    const r = [...out.values()].filter(x => !have || (x.n >= 10 * have && x.d <= 1)).map(x => ({ ...x, s: x.d - .14 * Math.log2(x.n) })).sort((x, y) => x.s - y.s); return r.filter(x => x.s <= r[0].s + .5).slice(0, 3);   // near in letters, and frequent in the book
+  }
+  // Names as the old Catholic Bibles write them, and as this translation mostly does
+  const OLDNAMES = Object.fromEntries('noe Noah|elias Elijah|eliseus Elisha|isaias Isaiah|jeremias Jeremiah|osee Hosea|josue Joshua|ezechias Hezekiah|sion Zion|nabuchodonosor Nebuchadnezzar|messias Messiah|sophonias Zephaniah|aggeus Haggai|abdias Obadiah|micheas Micah|zacharias Zechariah|malachias Malachi|habacuc Habakkuk|ezechiel Ezekiel|moyses Moses|roboam Rehoboam|jeroboam Jeroboam|josaphat Jehoshaphat|melchisedech Melchizedek|melchisedec Melchizedek|heva Eve|gedeon Gideon|jephte Jephthah|booz Boaz|cham Ham|sem Shem|achab Ahab|jezabel Jezebel|esdras Ezra|nehemias Nehemiah|tobias Tobit|jonas Jonah|core Korah|holofernes Holofernes|assuerus Ahasuerus|sennacherib Sennacherib|manasses Manasseh|ozias Uzziah|achaz Ahaz|josias Josiah|sedecias Zedekiah|joachin Jehoiachin|absalom Absalom|abner Abner|isboseth Ishbosheth|rachel Rachel|rebecca Rebekah|cis Kish|phinees Phinehas|nabuzardan Nebuzaradan|antichrist Antichrist|sabbath Sabbath|osanna Hosanna|pasch Passover'.split('|').map(x => x.split(' ')).filter(([a, b]) => a !== b.toLowerCase()));
+  return { init, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, url, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
 })();
 if (typeof module !== 'undefined') module.exports = Search;
