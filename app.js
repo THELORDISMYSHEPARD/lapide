@@ -351,7 +351,7 @@
   addEventListener('keydown', e => { if (e.key === 'Escape' && stack.length) tip ? tip() : $('back').click(); });
   const headOf = s => s.head || (s.scr ? 'Bible text' : 'Opening note');
   // Chapters that lapide.org leaves incomplete and that were filled in from the Latin (build/completed.json)
-  const filled = p => p.done ? h('p.note', null, `On the website this ${p.ch ? 'chapter' : 'part'} has missing or shortened passages. Claude translated them from the Latin on ${p.done} and added them here.`) : null;
+  const filled = p => p.done ? h('details.fill', null, h('summary', null, `Gaps filled from the Latin, ${p.done}`), h('p', null, `On the website this ${p.ch ? 'chapter' : 'part'} has missing or shortened passages. Claude translated them from the Latin on ${p.done} and added them here.`)) : null;
   const pageName = p => p.ch ? `${Search.M.books[p.book]} ${p.ch}` : p.title;
   function openPage(p) {
     view(pageName(p), async () => { const ss = []; for (let i = p.s0; i < p.s1; i++) ss.push(await Search.section(Search.S[i])); return [h('h2.ct', null, pageName(p)), h('p.vs', null, 'Tap a part to read it.'), filled(p), h('div.chs', null, ss.map(s => s.n ? h('button.b', { onclick: () => openSec(s) }, headOf(s)) : s.head && h('p.lab', null, s.head)))].filter(Boolean); });
@@ -386,17 +386,26 @@
       tip?.(); const ps = [...d.querySelectorAll('p.t')], on = new Set(), row = btn.parentNode, all = cuts.map((x, k) => k), go = h('button.b', { onclick: async () => { if (await send(go, text(on.size ? all.filter(k => on.has(k)) : all)) && !wide.matches) tip?.(); } });
       const name = () => { go.textContent = on.size ? `${word} ${plural(on.size, 'part')}` : `${word} all of it`; }, bar = h('div.pickbar', null, h('p.lab', null, 'Tap the parts you want.'), h('div.row', null, go, h('button.b.no', { onclick: () => tip() }, 'Close')));
       ps.forEach((p, k) => { p.setAttribute('role', 'checkbox'); p.setAttribute('aria-checked', 'false'); p.tabIndex = 0; p.onclick = () => { if (getSelection().toString()) return; on.has(k) ? on.delete(k) : on.add(k); p.setAttribute('aria-checked', on.has(k) + ''); name(); }; p.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); p.onclick(); } }; });
-      name(); row.hidden = true; row.after(bar); d.classList.add('pick'); tip = () => { tip = null; bar.remove(); row.hidden = false; d.classList.remove('pick'); ps.forEach(p => { ['role', 'aria-checked', 'tabindex'].forEach(x => p.removeAttribute(x)); p.onclick = p.onkeydown = null; }); sync(); }; sync();
+      name(); row.hidden = true; d.append(bar); d.classList.add('pick'); tip = () => { tip = null; bar.remove(); row.hidden = false; d.classList.remove('pick'); ps.forEach(p => { ['role', 'aria-checked', 'tabindex'].forEach(x => p.removeAttribute(x)); p.onclick = p.onkeydown = null; }); sync(); }; sync();
     };
     return btn;
+  }
+  // Under every passage only a thin line with three dots. A tap opens what can be done with it: its sources, sharing, a short summary
+  function more(d, q, t, s, i) {
+    let box = null; const btn = h('button', { 'aria-label': 'More about this passage', 'aria-expanded': 'false', onclick: () => {
+      if (tip) tip(); if (!box) {
+        const f = foot(q, s, t), src = f.length > 2 && f[0], ai = f[f.length - 1].firstChild, so = src && h('button', { 'aria-expanded': 'false', onclick: () => { src.hidden = !src.hidden; so.setAttribute('aria-expanded', !src.hidden); } }, 'Sources');
+        if (src) src.hidden = true; box = h('div', { hidden: true }, h('div.act', null, so, sharer(d, t, s, i), ai), src, f[f.length - 2]); line.before(box);
+      }
+      box.hidden = !box.hidden; btn.setAttribute('aria-expanded', !box.hidden);
+    } }, '•••'), line = h('div.end', null, btn); return line;
   }
   function openSec(s0, p, before, pos) {
     view(Search.ref(s0), async v => {
       const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); openSec(x); }, label = labelOf(s);
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, o.head)); }   // headings that stand alone just above this one
-      v.s = s; v.pos = pos; return [...(before || []), ...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), warn && h('p.note', null, warn), filled(s.page), h('div.act', null, out(Search.url(s), 'On lapide.org'), h('button', { onclick: () => openPage(s.page) }, 'Whole chapter')),
-        ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)), f = foot(q, s, t), act = h('div.act', null, sharer(d, t, s, i)); d.append(act);
-          if (aim) d.append(...f); else if (f.length > 2 || ask) { const b = h('button', { onclick: () => { b.remove(); d.append(...f); f[f.length - 1].firstChild.hidden = !ask; } }, f.length > 2 ? (ask ? 'Sources and summary' : 'Sources') : 'Short summary'); act.prepend(b); } return d; }),
+      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => openPage(s.page) }, 'Whole chapter'), before, out(Search.url(s), 'lapide.org')), warn && h('p.note', null, warn), filled(s.page),
+        ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); d.append(more(d, q, t, s, i)); return d; }),
         h('div.nav', null, a ? h('button.b', { onclick: jump(a) }, `Before: ${Search.ref(a)}`) : h('span'), b && h('button.b', { onclick: jump(b) }, `Next: ${Search.ref(b)}`))].filter(Boolean);
     });
   }
@@ -404,7 +413,7 @@
   async function openVerse(b) {
     await ready; const at = b.alts.map(a => ({ ...a, s: Search.verse(a.book, a.ch, a.v), name: `${a.book} ${a.ch}${a.v ? ':' + a.v : ''}` }));
     const bible = a => h('div.act', null, out(a.douay, `Read ${a.book} ${a.ch} in the Bible (Douay-Rheims)`));
-    if (at.length === 1 && at[0].s) return openSec(at[0].s, undefined, [bible(at[0])]);
+    if (at.length === 1 && at[0].s) { const a = out(at[0].douay, 'Bible text'); a.setAttribute('aria-label', `Read ${at[0].book} ${at[0].ch} in the Bible (Douay-Rheims)`); return openSec(at[0].s, undefined, a); }
     view(b.label, () => [at.length > 1 ? h('p.msg', null, 'Older Bibles call the two books of Samuel 1 and 2 Kings, so this can mean either of these. Open both and compare.') : null, ...at.flatMap(a => [h('h2', null, a.name), bible(a), a.s ? h('button.b', { onclick: () => openSec(a.s) }, 'Read Lapide on this verse') : h('p.msg', null, ['Psalm', 'Job'].includes(a.book) ? `Lapide wrote no commentary on ${a.book === 'Job' ? 'Job' : 'the Psalms'}.${a.book === 'Psalm' && a.ch > 8 && a.ch < 148 ? ' He counts the Psalms as the Latin Bible does, so most modern Bibles number this one higher by one.' : ''}` : 'Lapide has no separate note on this verse.')])].filter(Boolean));
   }
 
