@@ -339,8 +339,14 @@
     const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = $('aa').hidden = true; if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
     if (!v.nodes) { $('rb').replaceChildren(h('p.msg', null, 'Opening…')); r.scrollTop = 0; try { v.nodes = await v.build(v); } catch { v.nodes = null; if (stack[stack.length - 1] === v) $('rb').replaceChildren(h('p.msg', null, 'This page did not load. Check your connection, then go back and open it again.')); return; } if (stack[stack.length - 1] !== v) return; }
     $('rb').replaceChildren(...v.nodes); if (fresh) { const a = $('rb').querySelector('.aim'); if (a) a.scrollIntoView(); if (a) r.scrollTop -= 70; if (v.pos) toPlace(v.pos); $('back').focus({ preventScroll: true }); } else r.scrollTop = v.y;
-    if (v.s) { $('bm').hidden = $('aa').hidden = false; ribbon($('bm'), place()); keepPlace(); }
+    far(); if (v.s) { $('bm').hidden = $('aa').hidden = false; ribbon($('bm'), place()); keepPlace(); }
   }
+  // In a long note (three screens or more) a thin gold line under the top bar shows how far the reader is. It is full when the last words are on the screen
+  function far() {
+    const v = stack[stack.length - 1], r = $('reader'), l = v?.s && v.nodes && [...$('rb').children].findLast(e => e.classList.contains('para')), end = l ? l.offsetTop + l.offsetHeight : 0, high = r.clientHeight;
+    $('far').hidden = end < 3 * high; if (end > high) $('far').style.transform = `scaleX(${Math.min(1, Math.max(0, r.scrollTop / (end - high))).toFixed(4)})`;
+  }
+  $('reader').addEventListener('scroll', far, { passive: true }); new ResizeObserver(far).observe($('rb')); addEventListener('resize', far);
   $('back').onclick = () => { tip?.(); keepPlace(); stack.pop(); draw(false); };
   // ---- the size of the text, kept for the next time. The line that is being read stays where it is
   const SIZES = [.86, 1, 1.14, 1.28, 1.45]; let size = SIZES.includes(store.get('lapide-size')) ? store.get('lapide-size') : 1;
