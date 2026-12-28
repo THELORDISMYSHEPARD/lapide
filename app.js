@@ -8,7 +8,7 @@
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } } };
 
   // ---- state
-  const st = { q: '', terms: [], more: [], near: false, filter: 'all', books: [], sort: 'bible', ask: false };
+  const st = { q: '', terms: [], more: [], near: false, filter: 'all', books: [], sort: 'best', ask: false };
   let hits = new Map(), links = null, run = 0, ask = null, ntFrom = 0;
   const ready = (async () => {
     await Search.init(async f => { const r = await fetch(f.replace(/^(?=[tw]\/)/, 'book-d5f1bc36b4/')); if (!r.ok) throw new Error('Could not load ' + f); return r.json(); });
@@ -183,12 +183,12 @@
   const foreign = q => /(?![\p{Script=Latin}\p{Script=Greek}\p{Script=Hebrew}])\p{L}/u.test(q);
   const remember = q => { const r = (store.get('lapide-recent') || []).filter(x => typeof x === 'string' && x !== q); store.set('lapide-recent', [q, ...r].slice(0, 8)); };
   async function search(q, terms, more) {
-    if (qjob) qjob.abort(); $('ans').hidden = true; if (st.ask) st.sort = 'bible';
-    Object.assign(st, { q, terms: [...terms], more: [...more], near: false, filter: 'all', books: [], ask: false }); $('moreWords').open = false;
+    if (qjob) qjob.abort(); $('ans').hidden = true;
+    Object.assign(st, { q, terms: [...terms], more: [...more], near: false, filter: 'all', books: [], ask: false }); addsShow(false);
     remember(q); await show(true);
   }
   async function show(top) {
-    const id = ++run; list.key = null; askPlace(st.ask ? $('ans') : null); $('q').value = st.ask ? '' : st.q; $('aq').value = ''; $('start').hidden = true; $('results').hidden = false; document.body.classList.add('res'); sync(); $('filter').value = st.filter; $('sort').value = st.sort; shutBooks(); if (Search.M) bookName();
+    const id = ++run; list.key = null; askPlace(st.ask ? $('ans') : null); $('q').value = st.ask ? '' : st.q; $('aq').value = ''; $('start').hidden = true; $('results').hidden = false; document.body.classList.add('res'); sync(); $('sort').value = st.sort; shutBooks(); if (Search.M) bookName();
     if (top) { $('count').textContent = st.ask ? '' : 'Searching the whole book…'; $('list').replaceChildren(); $('chips').replaceChildren(); $('adds').replaceChildren(); scrollTo(0, 0); }
     try {
       await ready; let r = await Search.any(st.terms, st.near);
@@ -203,16 +203,18 @@
   async function words() {
     const times = [...hits.values()].reduce((a, b) => a + b, 0), bs = new Set([...hits.keys()].map(p => Search.secAt(p).page.book));
     $('count').textContent = hits.size ? `${plural(hits.size, 'passage')} in ${plural(bs.size, 'book')}` : st.terms.length ? `Nothing found for “${st.q}”` : '';
-    document.querySelector('.opts').hidden = st.ask && !hits.size;
+    document.querySelector('.opts').hidden = !hits.size;
     if (st.ask && hits.size) $('count').textContent = `All ${plural(hits.size, 'passage')} with these words`;
     const many = st.terms.length > 1; $('chips').replaceChildren(...(many ? st.terms : []).map((t, i) => h('button.chip.on', { 'aria-label': `Remove ${t}`, onclick: () => drop(t) }, t, h('b', null, n(st.by?.[i]?.n || 0)))));
     const phrase = st.terms.some(t => Search.tokens(t).length > 1); if (phrase && st.near && hits.size) $('chips').append(h('p.lab', null, 'These words stand near each other, not always as one phrase.'));
     const id = run, by = (await Search.any(st.more, st.near)).by; if (id !== run) return;
     $('adds').replaceChildren(...by.filter(x => x.n).map(x => h('button.chip.add', { onclick: () => { st.more = st.more.filter(y => y !== x.term); st.terms.push(x.term); show(); } }, x.term, h('b', null, n(x.n)))));
-    if (phrase) $('adds').append(h('button.b', { onclick: () => { st.near = !st.near; show(); } }, st.near ? 'Only the exact phrase' : 'Also where the words stand near each other'));
+    if (phrase && hits.size) $('adds').append(h('button.b', { onclick: () => { st.near = !st.near; show(); } }, st.near ? 'Only the exact phrase' : 'Also where the words stand near each other'));
     if (ask) $('adds').append(h('button.b', { onclick: widen }, st.more.length ? 'Find more words with Claude' : 'Let Claude find other words he uses for this'));
-    $('moreWords').hidden = !$('adds').children.length; if (!hits.size) { if (st.ask) $('moreWords').hidden = true; else $('moreWords').open = true; }
+    const some = !!$('adds').children.length; $('mw').hidden = !some; if (!some || !hits.size) addsShow(some && !st.ask); $('side').hidden = !hits.size && (st.ask || !some);
   }
+  function addsShow(on) { $('adds').hidden = !on; $('mw').setAttribute('aria-expanded', on); }
+  $('mw').onclick = () => { shutBooks(); addsShow($('adds').hidden); };
   async function widen(e) {
     const b = e.currentTarget; b.disabled = true; b.textContent = 'Looking for words…'; const id = run;
     try {
@@ -230,15 +232,18 @@
   const inFilter = p => inPart(p) && (!st.books.length || st.books.includes(Search.secAt(p).page.book));
   const inPart = p => { const b = Search.secAt(p).page.book; return st.filter === 'all' || (st.filter === 'ot' ? b > 0 && b < ntFrom : st.filter === 'nt' ? b >= ntFrom : !!links?.has(p)); };
   // ---- the books to show: a list to tick, only books that have passages
-  function bookName() { $('bf').textContent = st.books.length ? [...st.books].sort((a, b) => a - b).map(b => Search.M.books[b]).join(', ') : 'All books'; $('bf').classList.toggle('on', !!st.books.length); }
+  const PARTS = { ot: 'Old Testament', nt: 'New Testament', link: 'Old and New linked' };
+  function bookName() { const on = st.books.length || st.filter !== 'all', t = st.books.length ? [...st.books].sort((a, b) => a - b).map(b => Search.M.books[b]).join(', ') : PARTS[st.filter] || 'All books'; $('bf').textContent = t; $('bf').setAttribute('aria-label', 'Books: ' + t); $('bf').classList.toggle('on', !!on); }
   // On a PC the list of books is always open, at the side
   wide.onchange = () => shutBooks();
   function shutBooks() { sync(); if (wide.matches && hits.size) return openBooks(); $('bp').hidden = true; $('bf').setAttribute('aria-expanded', false); }
   function openBooks() {
+    if (!wide.matches) addsShow(false);
+    $('parts').replaceChildren(...Object.keys(PARTS).map(k => h('button.chip', { 'aria-pressed': (st.filter === k) + '', onclick: async () => { st.filter = st.filter === k ? 'all' : k; if (st.filter === 'link') links = links || await Search.testaments(); openBooks(); bookName(); refresh(); } }, PARTS[k])));
     const c = new Map(st.books.map(b => [b, 0])); let group = ''; for (const p of hits.keys()) if (inPart(p)) { const b = Search.secAt(p).page.book; c.set(b, (c.get(b) || 0) + 1); }
-    const set = l => { st.books = l; bl.forEach(([b, e]) => e.setAttribute('aria-checked', b < 0 ? !l.length : l.includes(b))); bookName(); refresh(); };
-    const row = (b, text, k) => h('button', { role: 'checkbox', 'aria-checked': (b < 0 ? !st.books.length : st.books.includes(b)) + '', onclick: () => set(b < 0 ? [] : st.books.includes(b) ? st.books.filter(x => x !== b) : [...st.books, b]) }, text, h('small', null, n(k)));
-    const bl = [[-1, row(-1, 'All books', [...c.values()].reduce((a, b) => a + b, 0))], ...[...c].sort((a, b) => a[0] - b[0]).map(([b, k]) => [b, row(b, Search.M.books[b], k)])];
+    const set = l => { st.books = l; bl.forEach(([b, e]) => e.setAttribute('aria-checked', b < 0 ? !l.length && st.filter === 'all' : l.includes(b))); bookName(); refresh(); };
+    const row = (b, text, k) => h('button', { role: 'checkbox', 'aria-checked': (b < 0 ? !st.books.length && st.filter === 'all' : st.books.includes(b)) + '', onclick: () => b < 0 && st.filter !== 'all' ? (st.filter = 'all', st.books = [], openBooks(), bookName(), refresh()) : set(b < 0 ? [] : st.books.includes(b) ? st.books.filter(x => x !== b) : [...st.books, b]) }, text, h('small', null, n(k)));
+    const bl = [[-1, row(-1, 'All books', hits.size)], ...[...c].sort((a, b) => a[0] - b[0]).map(([b, k]) => [b, row(b, Search.M.books[b], k)])];
     $('bl').replaceChildren(...bl.flatMap(([b, e]) => { const g = b < 1 ? '' : b < ntFrom ? 'Old Testament' : 'New Testament', l = g && g !== group ? h('p.lab', null, g) : null; group = g; return l ? [l, e] : [e]; }));
     $('bp').hidden = false; sync(); $('bf').setAttribute('aria-expanded', true); $('bl').scrollTop = 0;
   }
@@ -249,14 +254,15 @@
     if (st.ask && score) { const rest = Math.max(0, ...score.values()); return ps.map(p => [p, (score.get(p) || 0) + (used.has(p) ? rest : 0)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]); }   // for a question: the passages Claude read come first
     heads = heads || await Search.headed(st.terms); const secHits = new Map(); for (const [p, c] of hits) { const s = Search.secAt(p).i; secHits.set(s, (secHits.get(s) || 0) + c); }
     const v = p => { const s = Search.secAt(p), t = secHits.get(s.i); return hits.get(p) * 2 + Math.min(t, 10) + (heads.has(s.i) ? 12 : 0) + Math.min(8, 300 * t / Math.max(60, s.words)); };
-    return ps.map(p => [p, v(p)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(x => x[0]);
+    const per = new Map(), by = (a, b) => b[1] - a[1] || a[0] - b[0];   // every further passage of the same note counts less, so that one note does not fill the top
+    return ps.map(p => [p, v(p)]).sort(by).map(([p, x]) => { const i = Search.secAt(p).i, k = per.get(i) || 0; per.set(i, k + 1); return [p, x / (1 + .4 * k)]; }).sort(by).map(x => x[0]);
   }
   async function list() {
     const id = run; if (st.filter === 'link') links = links || await Search.testaments(); const ps = [...hits.keys()].filter(inFilter).sort((a, b) => a - b); if (id !== run) return;
     $('linknote').hidden = st.filter !== 'link'; $('part').hidden = st.filter === 'all' && !st.books.length; $('part').textContent = `${plural(ps.length, 'passage')} of ${n(hits.size)}`; const by = Search.M.books.map(() => []); ps.forEach(p => by[Search.secAt(p).page.book].push(p));
     if (!ps.length && st.ask && !hits.size) return $('list').replaceChildren();
     if (!ps.length && !hits.size && ask && (foreign(st.q) || st.q.split(/\s+/).length > 2)) return $('list').replaceChildren(h('p.msg', null, foreign(st.q) ? 'The book is in English, so these words are not in it. Claude can translate the idea and look for it.' : 'Lapide does not use these words together. Claude can look for the idea instead.'), h('button.b', { onclick: askOpen }, 'Ask it as a question'));
-    if (!ps.length) return $('list').replaceChildren(h('p.msg', null, hits.size ? 'No passage fits this choice. Choose “Whole Bible” and “All books” to see them all.' : 'Try one word instead of several, or an older word, such as “alms” for charity.'));
+    if (!ps.length) return $('list').replaceChildren(h('p.msg', null, hits.size ? 'No passage fits this choice. Choose “All books” to see them all.' : 'Try one word instead of several, or an older word, such as “alms” for charity.'));
     if (st.sort === 'best') { const r = await ranked(ps); if (id !== run) return; const box = h('div'); $('list').replaceChildren(box); return page(box, r); }
     const all = ps.length <= 24 || (st.books.length > 0 && st.books.length < 4); let first = by.findIndex((x, i) => x.length && i); if (first < 0) first = 0;
     const groups = by.map((x, i) => {
@@ -272,20 +278,23 @@
     if (from + 10 < ps.length) box.append(h('button.b.more', { onclick: e => { e.target.remove(); page(box, ps, from + 10); } }, `Show ${Math.min(10, ps.length - from - 10)} more of ${n(ps.length - from - 10)}`));
   }
   const marked = (text, off = 0) => { const a = []; let i = 0; for (const [s, l] of Search.marks(text, st.terms, st.near)) { a.push(text.slice(i, s), h('mark', null, text.slice(s, s + l))); i = s + l; } a.push(text.slice(i)); return a; };
-  // The part around the first mark, cut at sentence ends where there is one
+  // The part of the passage with the most marks, cut at sentence ends where there is one
+  const ABBR = /(?:^|[\s(\["“])(?:Sts?|SS|chs?|chap|vv?|Ps|cf|Cf|etc|Cor|Gen|pp?|n|q|c|b|bk|vol|no|art|Dr|Fr|[A-Z])\.$/;   // a full stop that ends no sentence
+  const ends = x => [...x.matchAll(/[.!?;:]["”']?(?=\s+\S)/g)].filter(m => !ABBR.test(x.slice(0, m.index + 1))).map(m => m.index + m[0].length);
   function excerpt(t) {
-    if (t.length < 620) return null; const m = Search.marks(t, st.terms, st.near)[0] || [0, 0]; let a = Math.max(0, m[0] - 230), b = Math.min(t.length, m[0] + m[1] + 300);
-    if (a) { const k = t.slice(a, m[0]).search(/[.!?;:]["”']?\s+(?=\S)/); a = k >= 0 ? a + k + t.slice(a + k).search(/\s/) + 1 : a + t.slice(a).search(/\s/) + 1; }
-    if (b < t.length) { const z = t.slice(m[0] + m[1], b), k = Math.max(z.lastIndexOf('. '), z.lastIndexOf('; '), z.lastIndexOf('? ')); b = k > 60 ? m[0] + m[1] + k + 1 : t.lastIndexOf(' ', b); }
+    if (t.length < 460) return null; const ms = Search.marks(t, st.terms, st.near), many = ms.map((x, i) => ms.filter((y, j) => j >= i && y[0] < x[0] + 200).length), m = ms[many.indexOf(Math.max(...many))] || [0, 0]; let a = Math.max(0, m[0] - 130), b = Math.min(t.length, m[0] + m[1] + 250);
+    if (a) { const k = ends(t.slice(a, m[0] + 1))[0]; a += k ? k + 1 : t.slice(a).search(/\s/) + 1; }
+    if (b < t.length) { const k = ends(t.slice(a, b + 1)).pop(); b = k > 200 ? a + k : t.lastIndexOf(' ', b); }
     return [a, b];
   }
   function card(p, s) {
     const t = s.paras[p - s.p0], cut = excerpt(t), body = h('p.t'), ref = Search.ref(s), warn = Sources.editor(s.page.slug, t);
     const full = () => body.replaceChildren(...marked(t)); if (cut) body.append(cut[0] ? '… ' : '', ...marked(t.slice(...cut)), cut[1] < t.length ? ' …' : ''); else full();
-    const all = cut && h('button', { onclick: e => { full(); e.currentTarget.remove(); } }, 'Show all');
-    const head = (s.head || '').replace(/^Verses?\s+[\d:–—-]+(?:\s*(?:and|to|,)\s*\d+)*\s*[:.]?\s*/i, '');
-    return h('article.p', null, h('h3', null, ref, head && h('span', null, head.length > 90 ? head.slice(0, 88) + '…' : head)), body, warn && h('p.note', null, warn),
-      h('div.act', null, all, h('button', { onclick: () => openSec(s, p) }, 'Read in the book'), out(Search.url(s), 'lapide.org')), ...foot(p, s, t));
+    const f = foot(p, s, t), src = f.length > 2 && f[0], ai = f[f.length - 1].firstChild, more = src && h('button', { 'aria-expanded': 'false', onclick: () => { src.hidden = !src.hidden; more.setAttribute('aria-expanded', !src.hidden); } }, 'Sources'); if (src) src.hidden = true;
+    const head = (s.head || '').replace(/^(?:\d+\.\s*)+/, '').replace(/^Verses?\s+[\d:–—-]+(?:\s*(?:and|to|,)\s*\d+)*\s*[:.]?\s*/i, '');
+    const w = x => x.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim(), twice = (!cut || !cut[0]) && head && w(t.slice(0, 200)).includes(w(head).slice(0, 40));   // a title that only repeats the first line
+    return h('article.p', null, h('h3', null, ref, head && !twice && h('span', null, head.length > 90 ? head.slice(0, 88) + '…' : head)), body, warn && h('p.note', null, warn),
+      h('div.act', null, h('button', { onclick: () => openSec(s, p) }, 'Read in the book'), more, ai), src, f[f.length - 2]);
   }
   // ---- what stands under each passage: its sources, then a short summary
   function foot(p, s, t) {
@@ -358,7 +367,7 @@
 
   // ---- the filters
   function refresh() { const k = [st.key, st.filter, st.sort, st.books].join('/'); if (list.key !== k) { list.key = k; list(); } }
-  $('filter').onchange = e => { st.filter = e.target.value; shutBooks(); refresh(); }; $('sort').onchange = e => { st.sort = e.target.value; refresh(); };
+  $('sort').onchange = e => { st.sort = e.target.value; refresh(); };
   function forClaude(p, s, terms) {
     const t = s.paras[p - s.p0]; let x = t; if (t.length > 2600) { const m = Search.marks(t, terms, st.near)[0] || [0], a = Math.max(0, m[0] - 1000); x = (a ? '…' : '') + t.slice(a, a + 2500) + '…'; }
     return `[P${p}] ${Search.ref(s)}${links?.has(p) ? ' (may link the Testaments)' : ''}${Sources.editor(s.page.slug, t) ? ' (may include a later editor\'s words)' : ''}\n${x}`;
@@ -394,9 +403,9 @@ THE PASSAGES, each starting with its tag:
 `;
   async function answer(q, saved) {
     await ready; if (qjob) qjob.abort(); const ctl = qjob = new AbortController(), prev = st.ask ? last : null;
-    Object.assign(st, { q, terms: [], more: [], near: false, filter: 'all', books: [], sort: 'best', ask: true }); score = null; used = new Set(); $('moreWords').open = false;
+    Object.assign(st, { q, terms: [], more: [], near: false, filter: 'all', books: [], sort: 'best', ask: true }); score = null; used = new Set(); addsShow(false);
     const box = h('div'), line = h('p', null, 'Finding the right words…'), bar = h('progress', { max: 1, value: .05 }), text = h('div'), live = () => qjob === ctl && !ctl.signal.aborted;
-    $('ans').replaceChildren(h('h2', { dir: 'auto' }, q), box); $('ans').hidden = false; await show(true); hits = new Map(); $('list').replaceChildren(); $('moreWords').hidden = true;
+    $('ans').replaceChildren(h('h2', { dir: 'auto' }, q), box); $('ans').hidden = false; await show(true); hits = new Map(); $('list').replaceChildren(); $('mw').hidden = true; addsShow(false);
     const old = saved || (store.get('lapide-answers') || []).find(x => x?.q === q), wait = () => box.replaceChildren(h('div.sum', null, line, bar, text, h('button.b', { onclick: () => { ctl.abort(); fail({ code: 'stopped' }); } }, 'Stop')));
     const lists = async (subject, angle, verses) => {   // fills the list under the answer
       const vs = verses.flatMap(x => { const r = Sources.verse(String(x)); return r ? r.alts.map(y => Search.verse(y.book, y.ch, y.v)).filter(Boolean) : []; }), r = await Search.pick(subject, angle, vs); if (!live()) return null;
