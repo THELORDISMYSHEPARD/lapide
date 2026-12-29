@@ -31,26 +31,26 @@
   }
   addEventListener('popstate', e => {
     const own = waiting; clearTimeout(waiting); waiting = 0; steps = e.state?.d || 0;
-    if (!own) for (let i = layers(); i > steps; i--) { if (tip) tip(); else if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (stack.length) goUp(); else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
+    if (!own) for (let i = layers(); i > steps; i--) { if (tip) tip(); else if (stack.length) goUp(); else if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
     sync();
   });
 
   // ---- start page
   // ---- "Open a book": the list of books, then its chapters, with a search bar on top
   const OLD = { '1 Samuel': '1 Kings in the Latin Bible', '2 Samuel': '2 Kings in the Latin Bible', '1 Kings': '3 Kings in the Latin Bible', '2 Kings': '4 Kings in the Latin Bible', '1 Chronicles': '1 Paralipomenon', '2 Chronicles': '2 Paralipomenon', Ezra: '1 Esdras', Nehemiah: '2 Esdras', Tobit: 'Tobias', 'Song of Songs': 'Canticle of Canticles', Sirach: 'Ecclesiasticus', Hosea: 'Osee', Obadiah: 'Abdias', Micah: 'Micheas', Zephaniah: 'Sophonias', Haggai: 'Aggeus', Revelation: 'Apocalypse' };
-  let picked = -1, menu = '';
+  let picked = -1, menu = '', here = null;   // here: the chapter that was opened last, marked in the grid
   const items = () => {
     if (menu === 'mb') return Search.M.books.map((b, i) => ({ text: b, more: OLD[b], group: i < 1 ? '' : i < ntFrom ? 'Old Testament' : 'New Testament', on: i === picked, go: () => { choose(i); close(); openMenu('mc'); } }));
-    const ps = Search.P.filter(p => p.book === picked), name = Search.M.books[picked], num = ps.filter(p => p.ch), rest = ps.filter(p => !p.ch), go = p => () => { close(); openPage(p); };
-    return [...num.map(p => ({ text: p.ch + '', name: 'Chapter ' + p.ch, group: '', go: go(p) })), ...rest.map(p => ({ text: p.title.replace(name + ': ', ''), group: num.length ? 'Introductions and more' : '', go: go(p) }))];
+    const ps = Search.P.filter(p => p.book === picked), name = Search.M.books[picked], num = ps.filter(p => p.ch), rest = ps.filter(p => !p.ch), go = p => () => openPage(p);   // the numbers stay open under the chapter
+    return [...num.map(p => ({ text: p.ch + '', name: 'Chapter ' + p.ch, group: '', on: p === here, go: go(p) })), ...rest.map(p => ({ text: p.title.replace(name + ': ', ''), group: num.length ? 'Introductions and more' : '', on: p === here, go: go(p) }))];
   };
   function choose(i) { picked = i; }
   function close() { sync(); menu = ''; $('drop').hidden = true; $('mb').setAttribute('aria-expanded', false); }
-  function openMenu(id) {
-    if (menu === id) return close(); close(); menu = id; sync(); $('mb').setAttribute('aria-expanded', true); $('db').hidden = id === 'mb'; $('drop').hidden = false; const b = id === 'mb';
+  function openMenu(id, under) {   // under: it lies under a chapter that is open, for the way back
+    if (menu === id && !under) return close(); close(); menu = id; $('drop').dataset.m = id; sync(); $('mb').setAttribute('aria-expanded', true); $('drop').hidden = false; const b = id === 'mb';
     $('ds').value = ''; $('ds').hidden = !b; $('dl').setAttribute('aria-label', b ? 'Books' : 'Chapters'); fill();
     const on = $('dl').querySelector('[aria-selected=true]'); $('dl').scrollTop = on ? on.offsetTop - $('dl').offsetTop - 60 : 0;
-    $('dt').textContent = b ? 'Choose a book' : Search.M.books[picked]; if (!wide.matches) $('dx').focus({ preventScroll: true }); else { $('drop').scrollIntoView({ block: 'nearest' }); if (matchMedia('(pointer:fine)').matches) (b ? $('ds') : $('dl').querySelector('button'))?.focus({ preventScroll: true }); }   // on a phone the keyboard stays down until the bar is tapped
+    $('dt').textContent = b ? 'Choose a book' : Search.M.books[picked]; if (under) return; if (!wide.matches) $('db').focus({ preventScroll: true }); else { $('drop').scrollIntoView({ block: 'nearest' }); if (matchMedia('(pointer:fine)').matches) (b ? $('ds') : $('dl').querySelector('button'))?.focus({ preventScroll: true }); }   // on a phone the keyboard stays down until the bar is tapped
   }
   function fill() {
     const f = x => x.toLowerCase().replace(/\b(iii|ii|iv|i)\b/g, m => ({ i: 1, ii: 2, iii: 3, iv: 4 })[m]).replace(/[^a-z0-9]+/g, ' ').trim(), q = f($('ds').value); let group = '', grid;
@@ -58,12 +58,12 @@
     const l = items().filter(hit); $('dl').replaceChildren(...l.flatMap(it => { const g = it.group && it.group !== group ? h('p.lab', { role: 'presentation' }, it.group) : null; group = it.group; const b = h('button', { role: 'option', 'aria-selected': !!it.on + '', onclick: it.go }, it.text, it.more && h('small', null, it.more)); if (!it.name) return [g, b].filter(Boolean); b.setAttribute('aria-label', it.name); if (grid) return grid.append(b), []; grid = h('div.nums', { role: 'presentation' }, b); return [g, grid].filter(Boolean); }));
     if (!l.length) $('dl').append(h('p.msg', null, ['job', 'psalm', 'psalms', 'ps'].includes(q) ? 'Lapide wrote no commentary on Job or the Psalms.' : 'Nothing here has that name.')); $('dl').scrollTop = 0;
   }
-  $('mb').onclick = () => menu ? close() : openMenu('mb'); $('db').onclick = () => openMenu('mb'); $('ds').oninput = fill; $('dx').onclick = () => { close(); $('mb').focus({ preventScroll: true }); };
+  $('mb').onclick = () => menu ? close() : openMenu('mb'); $('db').onclick = () => menu === 'mc' ? openMenu('mb') : $('dx').click(); $('dh').onclick = () => $('home').click(); $('ds').oninput = fill; $('dx').onclick = () => { close(); $('mb').focus({ preventScroll: true }); };
   $('drop').onkeydown = e => {
     const o = [...$('dl').querySelectorAll('button')], i = o.indexOf(document.activeElement), row = i < 0 || !o[i].closest('.nums') ? 1 : o.filter(x => x.closest('.nums') && x.offsetTop === o[0].offsetTop).length, to = j => { e.preventDefault(); o[Math.max(0, Math.min(o.length - 1, j))]?.focus(); };
     if (e.key === 'Escape') { close(); $('mb').focus(); } else if (e.key === 'ArrowDown') to(i + row); else if (e.key === 'ArrowRight' && i >= 0) to(i + 1); else if (e.key === 'ArrowLeft' && i >= 0) to(i - 1); else if (e.key === 'ArrowUp') { if (i > 0 || $('ds').hidden) to(i - row); else { e.preventDefault(); $('ds').focus(); } } else if (e.key === 'Enter' && i < 0) { e.preventDefault(); if (o.length === 1 || $('ds').value) o[0]?.click(); }
   };
-  addEventListener('pointerdown', e => { if (menu && !e.target.closest('#mb,#drop')) close(); });
+  addEventListener('pointerdown', e => { if (menu && !e.target.closest('#mb,#drop,#reader')) close(); });
   const answers = () => (store.get('lapide-answers') || []).filter(x => x?.q && x.text), searches = () => { const a = answers().map(x => x.q); return (store.get('lapide-recent') || []).filter(x => typeof x === 'string' && !a.includes(x)); };   // questions used to stand among the searches
   function recent() {
     places();
@@ -338,12 +338,16 @@
   function leave() { const v = stack[stack.length - 1]; if (v?.nodes && $('rb').firstChild === v.nodes[0]) v.y = $('reader').scrollTop; }   // where the page on the screen stood
   // The order is always home, chapter, note. So the chapter lies under every note, also when the note was opened by a search, a bookmark or a link, and Back goes through it. Only a note that was opened from another note leads back to that one
   function under(page) { const v = stack[stack.length - 1]; if (!v?.note && v?.page !== page) { leave(); stack.push({ ...chapter(page), y: 0 }); } }
+  // Opened from the home screen, a chapter has the numbers of its book under it, and those have "Choose a book" under them, however it was opened. Over the results of a search or the bookmarks Back leads there instead
+  function beneath() {
+    const p = stack[0]?.page, back = !stack.length && menu === 'mc'; if (p && !document.body.classList.contains('res')) { here = stack.findLast(v => v.page)?.page; picked = p.book; openMenu('mc', true); } else if (back) $('db').focus({ preventScroll: true });
+  }
   async function goUp() {
     keepPlace(); const v = stack.pop(), c = stack[stack.length - 1]; await draw(false); if (!v?.s || !c?.nodes || c !== stack[stack.length - 1]) return;
     const e = $('rb').querySelector(`[data-n="${v.s.i}"]`), b = e?.getBoundingClientRect(); if (b && (b.top < 60 || b.bottom > innerHeight)) e.scrollIntoView({ block: 'center' });   // the note that was read is in view
   }
   async function draw(fresh) {
-    const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = $('aa').hidden = true; if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
+    const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = $('aa').hidden = true; beneath(); if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
     if (!v.nodes) { $('rb').replaceChildren(h('p.msg', null, 'Opening…')); r.scrollTop = 0; try { v.nodes = await v.build(v); } catch { v.nodes = null; if (stack[stack.length - 1] === v) $('rb').replaceChildren(h('p.msg', null, 'This page did not load. Check your connection, then go back and open it again.')); return; } if (stack[stack.length - 1] !== v) return; }
     $('rb').replaceChildren(...v.nodes); if (fresh) { const a = $('rb').querySelector('.aim'); if (a) a.scrollIntoView(); if (a) r.scrollTop -= 70; if (v.pos) toPlace(v.pos); $('back').focus({ preventScroll: true }); } else r.scrollTop = v.y;
     far(); if (v.s) { $('bm').hidden = $('aa').hidden = false; ribbon($('bm'), place()); keepPlace(); }
