@@ -31,7 +31,7 @@
   }
   addEventListener('popstate', e => {
     const own = waiting; clearTimeout(waiting); waiting = 0; steps = e.state?.d || 0;
-    if (!own) for (let i = layers(); i > steps; i--) { if (tip) tip(); else if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (stack.length) { stack.pop(); draw(false); } else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
+    if (!own) for (let i = layers(); i > steps; i--) { if (tip) tip(); else if (menu === 'mc') openMenu('mb'); else if (menu) close(); else if (stack.length) goUp(); else if (!wide.matches && !$('bp').hidden) shutBooks(); else $('home').click(); }
     sync();
   });
 
@@ -334,7 +334,14 @@
 
   // ---- the reader
   const stack = [];
-  function view(title, build, live) { tip?.(); const r = $('reader'); if (stack.length) stack[stack.length - 1].y = r.scrollTop; stack.push({ title, build, live, y: 0 }); draw(true); }
+  function view(title, build, live, more) { tip?.(); leave(); stack.push({ title, build, live, y: 0, ...more }); draw(true); }
+  function leave() { const v = stack[stack.length - 1]; if (v?.nodes && $('rb').firstChild === v.nodes[0]) v.y = $('reader').scrollTop; }   // where the page on the screen stood
+  // The order is always home, chapter, note. So the chapter lies under every note, also when the note was opened by a search, a bookmark or a link, and Back goes through it. Only a note that was opened from another note leads back to that one
+  function under(page) { const v = stack[stack.length - 1]; if (!v?.note && v?.page !== page) { leave(); stack.push({ ...chapter(page), y: 0 }); } }
+  async function goUp() {
+    keepPlace(); const v = stack.pop(), c = stack[stack.length - 1]; await draw(false); if (!v?.s || !c?.nodes || c !== stack[stack.length - 1]) return;
+    const e = $('rb').querySelector(`[data-n="${v.s.i}"]`), b = e?.getBoundingClientRect(); if (b && (b.top < 60 || b.bottom > innerHeight)) e.scrollIntoView({ block: 'center' });   // the note that was read is in view
+  }
   async function draw(fresh) {
     const v = stack[stack.length - 1], r = $('reader'); r.hidden = !v; document.documentElement.style.overflow = v ? 'hidden' : ''; sync(); $('bm').hidden = $('aa').hidden = true; if (!v) return places(); if (v.live) v.nodes = null; $('rt').textContent = v.title;
     if (!v.nodes) { $('rb').replaceChildren(h('p.msg', null, 'Opening…')); r.scrollTop = 0; try { v.nodes = await v.build(v); } catch { v.nodes = null; if (stack[stack.length - 1] === v) $('rb').replaceChildren(h('p.msg', null, 'This page did not load. Check your connection, then go back and open it again.')); return; } if (stack[stack.length - 1] !== v) return; }
@@ -347,7 +354,8 @@
     $('far').hidden = end < 3 * high; if (end > high) $('far').style.transform = `scaleX(${Math.min(1, Math.max(0, r.scrollTop / (end - high))).toFixed(4)})`;
   }
   $('reader').addEventListener('scroll', far, { passive: true }); new ResizeObserver(far).observe($('rb')); addEventListener('resize', far);
-  $('back').onclick = () => { tip?.(); keepPlace(); stack.pop(); draw(false); };
+  $('back').onclick = () => { tip?.(); goUp(); };
+  $('rh').onclick = () => { tip?.(); keepPlace(); stack.length = 0; draw(false); $('home').click(); };   // the sign leads home from everywhere
   // ---- the size of the text, kept for the next time. The line that is being read stays where it is
   const SIZES = [.86, 1, 1.14, 1.28, 1.45]; let size = SIZES.includes(store.get('lapide-size')) ? store.get('lapide-size') : 1;
   function resize(x) { const p = place(); size = x; document.documentElement.style.setProperty('--fs', x); const i = SIZES.indexOf(x); $('s1').disabled = !i; $('s2').disabled = i === SIZES.length - 1; $('sn').textContent = `Text size ${i + 1} of ${SIZES.length}`; if (p) toPlace(p); }
@@ -361,8 +369,9 @@
   // Chapters that lapide.org leaves incomplete and that were filled in from the Latin (build/completed.json)
   const filled = p => p.done ? h('details.fill', null, h('summary', null, `Gaps filled from the Latin, ${p.done}`), h('p', null, `On the website this ${p.ch ? 'chapter' : 'part'} has missing or shortened passages. Claude translated them from the Latin on ${p.done} and added them here.`)) : null;
   const pageName = p => p.ch ? `${Search.M.books[p.book]} ${p.ch}` : p.title;
-  function openPage(p) {
-    view(pageName(p), async () => { const ss = []; for (let i = p.s0; i < p.s1; i++) ss.push(await Search.section(Search.S[i])); return [h('h2.ct', null, pageName(p)), h('p.vs', null, 'Tap a part to read it.'), filled(p), h('div.chs', null, ss.map(s => { if (!s.n) return s.head && h('p.lab', null, headOf(s)); const { v, t } = titleOf(s), b = h('button', { onclick: () => openSec(s) }, h('b', null, v), h('span', null, t)); b.setAttribute('aria-label', headOf(s)); return b; }))].filter(Boolean); });
+  const openPage = p => { const c = chapter(p); view(c.title, c.build, false, c); };
+  function chapter(p) {
+    return { title: pageName(p), page: p, build: async () => { const ss = []; for (let i = p.s0; i < p.s1; i++) ss.push(await Search.section(Search.S[i])); return [h('h2.ct', null, pageName(p)), h('p.vs', null, 'Tap a part to read it.'), filled(p), h('div.chs', null, ss.map(s => { if (!s.n) return s.head && h('p.lab', null, headOf(s)); const { v, t } = titleOf(s), b = h('button', { onclick: () => openSec(s) }, h('b', null, v), h('span', null, t)); b.setAttribute('aria-label', headOf(s)); b.dataset.n = s.i; return b; }))].filter(Boolean); } };
   }
   const step = (s, d) => { let i = s.i + d; while (Search.S[i] && !Search.S[i].n) i += d; return Search.S[i]; };
   // The line under the title. A heading that only repeats the words the note opens with is cut to the number of the verse
@@ -409,15 +418,15 @@
     } }, '•••'), line = h('div.end', null, btn); return line;
   }
   function openSec(s0, p, before, pos) {
-    view(Search.ref(s0), async v => {
-      const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); openSec(x); }, label = labelOf(s);
+    tip?.(); under(s0.page); view(Search.ref(s0), async v => {
+      const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); const c = stack[stack.length - 1]; if (c?.page && c.page !== x.page) stack.pop(); openSec(x); }, label = labelOf(s);
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, headOf(o, true))); }   // headings that stand alone just above this one
       // the notes before and after: in the same chapter their verse, or else the name of the chapter. Always one line
       const near = async (x, word) => { if (!x) return h('span'); const t = x.page !== s.page ? pageName(x.page) : x.v1 ? verses(x.v2 > x.v1 ? `${x.v1}–${x.v2}` : x.v1 + '') : titleOf(await Search.section(x)).t.replace(/^(Vulgate Text):.*/, '$1'), e = h('button.b.' + word.toLowerCase(), { onclick: jump(x) }, h('span', null, t)); e.setAttribute('aria-label', `${word}: ${x.page !== s.page || x.v1 ? Search.ref(x) : t}`); return e; }, nav = [await near(a, 'Before'), await near(b, 'Next')];
-      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => openPage(s.page) }, 'Whole chapter'), before), warn && h('p.note', null, warn), filled(s.page),
+      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => stack[stack.length - 2]?.page === s.page ? $('back').click() : (stack.pop(), openPage(s.page)) }, 'Whole chapter'), before), warn && h('p.note', null, warn), filled(s.page),
         ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); d.append(more(d, q, t, s, i)); return d; }),
         h('div.nav', null, nav)].filter(Boolean);
-    });
+    }, false, { note: true });
   }
   // A Bible verse: Lapide's own note on it, and the verse itself in the Douay-Rheims Bible
   async function openVerse(b) {
