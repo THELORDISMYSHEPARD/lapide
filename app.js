@@ -84,7 +84,7 @@
   function keepPlace() { const p = place(); if (p) store.set('lapide-places', [p, ...lastRead().filter(x => x.slug !== p.slug)].slice(0, 6)); }
   async function openPlace(p) {
     try { await ready; } catch { return; } const g = Search.P.find(x => x.slug === p.slug); if (!g) return; const at = Search.S[g.s0 + p.n], ok = x => x && x.i < g.s1 && x.n;
-    openSec(ok(at) && Search.ref(at) === p.ref ? at : Search.S.slice(g.s0, g.s1).find(x => x.n && Search.ref(x) === p.ref) || (ok(at) ? at : Search.S.slice(g.s0, g.s1).find(x => x.n)), undefined, null, p);   // a correction of the text can move the notes of a chapter
+    openSec(ok(at) && Search.ref(at) === p.ref ? at : Search.S.slice(g.s0, g.s1).find(x => x.n && Search.ref(x) === p.ref) || (ok(at) ? at : Search.S.slice(g.s0, g.s1).find(x => x.n)), undefined, p);   // a correction of the text can move the notes of a chapter
   }
   const toggle = p => { const m = marks(), on = m.some(x => samePlace(x, p)); store.set('lapide-marks', on ? m.filter(x => !samePlace(x, p)) : [p, ...m]); }, ribbon = (b, p) => { const on = marks().some(x => samePlace(x, p)); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', on ? 'Remove the bookmark' : 'Bookmark this place'); };
   $('bm').onclick = () => { const p = place(); if (p) { toggle(p); ribbon($('bm'), p); } };
@@ -287,7 +287,7 @@
   // Ten passages at a time
   async function page(box, ps, from = 0) {
     const wait = h('p.msg', null, 'Opening the pages…'); box.append(wait); const id = run;
-    try { const cards = await Promise.all(ps.slice(from, from + 10).map(async p => card(p, await Search.section(Search.secAt(p))))); if (id !== run) return; wait.replaceWith(...cards); }
+    try { const cards = await Promise.all(ps.slice(from, from + 10).map(async p => { const s = await Search.section(Search.secAt(p)); return card(p, s, await Search.look(s, p - s.p0)); })); if (id !== run) return; wait.replaceWith(...cards); }
     catch { wait.replaceWith(h('button.b.more', { onclick: e => { e.target.remove(); page(box, ps, from); } }, 'These pages did not load. Try again')); return; }
     if (from + 10 < ps.length) box.append(h('button.b.more', { onclick: e => { e.target.remove(); page(box, ps, from + 10); } }, `Show ${Math.min(10, ps.length - from - 10)} more of ${n(ps.length - from - 10)}`));
   }
@@ -301,9 +301,9 @@
     if (b < t.length) { const k = ends(t.slice(a, b + 1)).pop(); b = k > 200 ? a + k : t.lastIndexOf(' ', b); }
     return [a, b];
   }
-  function card(p, s) {
-    const t = s.paras[p - s.p0], cut = excerpt(t), body = h('p.t'), ref = Search.ref(s), warn = Sources.editor(s.page.slug, t);
-    const full = () => body.replaceChildren(...marked(t)); if (cut) body.append(cut[0] ? '… ' : '', ...marked(t.slice(...cut)), cut[1] < t.length ? ' …' : ''); else full();
+  function card(p, s, l) {
+    const t = s.paras[p - s.p0], cut = excerpt(t), ms = Search.marks(t, st.terms, st.near), body = h('p.t'), ref = Search.ref(s), warn = Sources.editor(s.page.slug, t);
+    const full = () => body.replaceChildren(...dressed(l, t, 0, t.length, ms)); if (cut) body.append(cut[0] ? '… ' : '', ...dressed(l, t, ...cut, ms), cut[1] < t.length ? ' …' : ''); else full();
     const f = foot(p, s, t), src = f.length > 2 && f[0], ai = f[f.length - 1].firstChild, more = src && h('button', { 'aria-expanded': 'false', onclick: () => { src.hidden = !src.hidden; more.setAttribute('aria-expanded', !src.hidden); } }, 'Sources'); if (src) src.hidden = true;
     const head = (s.head || '').replace(/^(?:\d+\.\s*)+/, '').replace(/^Verses?\s+[\d:–—-]+(?:\s*(?:and|to|,)\s*\d+)*\s*[:.]?\s*/i, '');
     const w = x => x.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim(), twice = (!cut || !cut[0]) && head && w(t.slice(0, 200)).includes(w(head).slice(0, 40));   // a title that only repeats the first line
@@ -370,12 +370,10 @@
   // A heading as it is shown: the verses and the title, always in one form (title() in search.js)
   const titleOf = (s, whole) => { const x = Search.title(s.head, s.paras?.[0], !!s.v1, whole); return x.t ? x : { v: x.v, t: x.v ? '' : s.scr ? 'Bible text' : 'Opening note' }; }, verses = v => (/\D/.test(v) ? 'Verses ' : 'Verse ') + v;
   const headOf = (s, whole) => { const { v, t } = titleOf(s, whole); return v ? verses(v) + (t && ': ' + t) : t; };
-  // Chapters that lapide.org leaves incomplete and that were filled in from the Latin (build/completed.json)
-  const filled = p => p.done ? h('details.fill', null, h('summary', null, `Gaps filled from the Latin, ${p.done}`), h('p', null, `On the website this ${p.ch ? 'chapter' : 'part'} has missing or shortened passages. Claude translated them from the Latin on ${p.done} and added them here.`)) : null;
   const pageName = p => p.ch ? `${Search.M.books[p.book]} ${p.ch}` : p.title;
   const openPage = p => { const c = chapter(p); view(c.title, c.build, false, c); };
   function chapter(p) {
-    return { title: pageName(p), page: p, build: async () => { const ss = []; for (let i = p.s0; i < p.s1; i++) ss.push(await Search.section(Search.S[i])); return [h('h2.ct', null, pageName(p)), h('p.vs', null, 'Tap a part to read it.'), filled(p), h('div.chs', null, ss.map(s => { if (!s.n) return s.head && h('p.lab', null, headOf(s)); const { v, t } = titleOf(s), b = h('button', { onclick: () => openSec(s) }, h('b', null, v), h('span', null, t)); b.setAttribute('aria-label', headOf(s)); b.dataset.n = s.i; return b; }))].filter(Boolean); } };
+    return { title: pageName(p), page: p, build: async () => { const ss = []; for (let i = p.s0; i < p.s1; i++) ss.push(await Search.section(Search.S[i])); return [h('h2.ct', null, pageName(p)), h('p.vs', null, 'Tap a part to read it.'), h('div.chs', null, ss.map(s => { if (!s.n) return s.head && h('p.lab', null, headOf(s)); const { v, t } = titleOf(s), b = h('button', { onclick: () => openSec(s) }, h('b', null, v), h('span', null, t)); b.setAttribute('aria-label', headOf(s)); b.dataset.n = s.i; return b; }))].filter(Boolean); } };
   }
   const step = (s, d) => { let i = s.i + d; while (Search.S[i] && !Search.S[i].n) i += d; return Search.S[i]; };
   // The line under the title. A heading that only repeats the words the note opens with is cut to the number of the verse
@@ -383,13 +381,13 @@
     const w = x => x.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim(), x = titleOf(s), same = x.own || (w(x.t) && w(s.paras[0] || '').startsWith(w(x.t).slice(0, 24)));
     return s.v1 && s.head && same ? verses(x.v || (s.v2 > s.v1 ? `${s.v1}–${s.v2}` : s.v1 + '')) : headOf(s, true);
   }
-  // The first paragraph: the words of the Bible in gold. The number of the verse stands just above it, so it is not shown twice
-  function opening(a, v) {
-    if (v && a[0].startsWith(v + '. ')) a[0] = a[0].slice((v + '. ').length); const m = /^[^\p{Ll}]{6,400}?(?=\s*(?:—|--))/u.exec(a[0]); if (m) a.splice(0, 1, h('span.lem', null, m[0]), a[0].slice(m[0].length));
-    return a;
+  // A piece of a paragraph as `look` in search.js dresses it: the words of the Bible in gold, the words of Christ in red
+  function dressed(l, raw, a, b, ms) {
+    const out = []; let i = a; for (const [x, y, red] of l.gold) { const c = Math.max(x, i), d = Math.min(y, b); if (c >= d) continue; out.push(...marked(l.t, i, c, ms), h('span.lem' + (red ? '.red' : ''), null, marked(l.t, c, d, ms))); i = d; }
+    out.push(...marked(l.t, i, b, ms)); return out.filter(x => x !== '');
   }
-  // A long paragraph stands in short ones. Only the screen is divided, the text and its numbers stay as they are
-  const short = (t, first, v) => { const ms = Search.marks(t, st.terms, st.near); return Search.parts(t).map(([a, b], k) => { const x = marked(t, a, b, ms); return h('p.t', null, first && !k ? opening(x, v) : x); }); };
+  // A long paragraph stands in short ones. Only the screen is divided, the text and its numbers stay as they are. The number of the verse stands just above the first one, so it is not shown twice
+  const short = (l, t, first, v) => { const ms = Search.marks(t, st.terms, st.near), no = first && v && t.startsWith(v + '. ') ? (v + '. ').length : 0; return Search.parts(t).map(([a, b]) => h('p.t', null, dressed(l, t, Math.max(a, no), b, ms))); };
   // ---- share a passage: on the phone its own share window, on a PC a copy. Nothing goes through Claude
   const APP = 'https://thelordismyshepard.github.io/lapide/';
   const linkTo = (s, i) => `${APP}#${s.page.slug}/${s.i - s.page.s0}/${i}/${encodeURIComponent(Search.ref(s).replace(/ /g, '_')).replace(/%3A/g, ':')}`;
@@ -399,9 +397,9 @@
     try { await navigator.clipboard.writeText(text); say('Copied'); return true; } catch { }
     const x = h('textarea', { style: 'position:fixed;top:0;opacity:0' }); x.value = text; b.after(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { } x.remove(); b.focus({ preventScroll: true }); say(ok ? 'Copied' : 'Copying is not allowed here'); return ok;
   }
-  function sharer(d, t, s, i) {
+  function sharer(d, t, s, i, l0) {
     const cuts = Search.parts(t), word = wide.matches ? 'Copy' : 'Share', btn = h('button', null, word);
-    const text = on => { let x = ''; on.forEach((k, j) => x += (j ? on[j - 1] === k - 1 ? '\n\n' : '\n\n[…]\n\n' : '') + t.slice(...cuts[k]).trim()); const l = Sources.editor(s.page.slug, t); return `${x}\n\nCornelius a Lapide on ${Search.ref(s)}${l ? ' (may include words of a later editor)' : ''}\nEnglish made by a computer from the Latin\n${linkTo(s, i)}`; };
+    const text = on => { let x = ''; on.forEach((k, j) => x += (j ? on[j - 1] === k - 1 ? '\n\n' : '\n\n[…]\n\n' : '') + l0.t.slice(...cuts[k]).trim()); const l = Sources.editor(s.page.slug, t); return `${x}\n\nCornelius a Lapide on ${Search.ref(s)}${l ? ' (may include words of a later editor)' : ''}\nEnglish made by a computer from the Latin\n${linkTo(s, i)}`; };
     btn.onclick = () => {
       if (cuts.length < 2) return send(btn, text([0]));
       tip?.(); const ps = [...d.querySelectorAll('p.t')], on = new Set(), row = btn.parentNode, all = cuts.map((x, k) => k), go = h('button.b', { onclick: async () => { if (await send(go, text(on.size ? all.filter(k => on.has(k)) : all)) && !wide.matches) tip?.(); } });
@@ -412,23 +410,23 @@
     return btn;
   }
   // Under every passage only a thin line with three dots. A tap opens what can be done with it: its sources, sharing, a short summary
-  function more(d, q, t, s, i) {
+  function more(d, q, t, s, i, l) {
     let box = null; const btn = h('button', { 'aria-label': 'More about this passage', 'aria-expanded': 'false', onclick: () => {
       if (tip) tip(); if (!box) {
         const f = foot(q, s, t), src = f.length > 2 && f[0], ai = f[f.length - 1].firstChild, so = src && h('button', { 'aria-expanded': 'false', onclick: () => { src.hidden = !src.hidden; so.setAttribute('aria-expanded', !src.hidden); } }, 'Sources');
-        if (src) src.hidden = true; box = h('div', { hidden: true }, h('div.act', null, so, sharer(d, t, s, i), ai), src, f[f.length - 2]); line.before(box);
+        if (src) src.hidden = true; box = h('div', { hidden: true }, h('div.act', null, so, sharer(d, t, s, i, l), ai), src, f[f.length - 2]); line.before(box);
       }
       box.hidden = !box.hidden; btn.setAttribute('aria-expanded', !box.hidden);
     } }, '•••'), line = h('div.end', null, btn); return line;
   }
-  function openSec(s0, p, before, pos) {
+  function openSec(s0, p, pos) {
     tip?.(); under(s0.page); view(Search.ref(s0), async v => {
-      const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); const c = stack[stack.length - 1]; if (c?.page && c.page !== x.page) stack.pop(); openSec(x); }, label = labelOf(s);
+      const s = s0.paras ? s0 : await Search.section(s0), warn = Sources.editor(s.page.slug, ''), a = step(s, -1), b = step(s, 1), jump = x => () => { stack.pop(); const c = stack[stack.length - 1]; if (c?.page && c.page !== x.page) stack.pop(); openSec(x); }, label = labelOf(s), ls = await Promise.all(s.paras.map((_, i) => Search.look(s, i)));
       const over = []; for (let i = s.i - 1; i >= s.page.s0 && !Search.S[i].n; i--) { const o = await Search.section(Search.S[i]); if (o.head) over.unshift(h('p.lab', null, headOf(o, true))); }   // headings that stand alone just above this one
       // the notes before and after: in the same chapter their verse, or else the name of the chapter. Always one line
       const near = async (x, word) => { if (!x) return h('span'); const t = x.page !== s.page ? pageName(x.page) : x.v1 ? verses(x.v2 > x.v1 ? `${x.v1}–${x.v2}` : x.v1 + '') : titleOf(await Search.section(x)).t.replace(/^(Vulgate Text):.*/, '$1'), e = h('button.b.' + word.toLowerCase(), { onclick: jump(x) }, h('span', null, t)); e.setAttribute('aria-label', `${word}: ${x.page !== s.page || x.v1 ? Search.ref(x) : t}`); return e; }, nav = [await near(a, 'Before'), await near(b, 'Next')];
-      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), h('div.links', null, h('button', { onclick: () => stack[stack.length - 2]?.page === s.page ? $('back').click() : (stack.pop(), openPage(s.page)) }, 'Whole chapter'), before), warn && h('p.note', null, warn), filled(s.page),
-        ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); d.append(more(d, q, t, s, i)); return d; }),
+      v.s = s; v.pos = pos; return [...over, h('h2.ct', null, pageName(s.page)), h('p.vs', null, label), warn && h('p.note', null, warn),
+        ...s.paras.map((t, i) => { const q = s.p0 + i, aim = q === p, d = h('div.para' + (aim ? '.aim' : ''), null, short(ls[i], t, !i, new RegExp(`^Verse ${s.v1}(?!\\d)`).test(label) && s.v1)); d.append(more(d, q, t, s, i, ls[i])); return d; }),
         h('div.nav', null, nav)].filter(Boolean);
     }, false, { note: true });
   }
@@ -436,7 +434,7 @@
   async function openVerse(b) {
     await ready; const at = b.alts.map(a => ({ ...a, s: Search.verse(a.book, a.ch, a.v), name: `${a.book} ${a.ch}${a.v ? ':' + a.v : ''}` }));
     const bible = a => h('div.act', null, out(a.douay, `Read ${a.book} ${a.ch} in the Bible (Douay-Rheims)`));
-    if (at.length === 1 && at[0].s) { const a = out(at[0].douay, 'Bible text'); a.setAttribute('aria-label', `Read ${at[0].book} ${at[0].ch} in the Bible (Douay-Rheims)`); return openSec(at[0].s, undefined, a); }
+    if (at.length === 1 && at[0].s) return openSec(at[0].s);
     view(b.label, () => [at.length > 1 ? h('p.msg', null, 'Older Bibles call the two books of Samuel 1 and 2 Kings, so this can mean either of these. Open both and compare.') : null, ...at.flatMap(a => [h('h2', null, a.name), bible(a), a.s ? h('button.b', { onclick: () => openSec(a.s) }, 'Read Lapide on this verse') : h('p.msg', null, ['Psalm', 'Job'].includes(a.book) ? `Lapide wrote no commentary on ${a.book === 'Job' ? 'Job' : 'the Psalms'}.${a.book === 'Psalm' && a.ch > 8 && a.ch < 148 ? ' He counts the Psalms as the Latin Bible does, so most modern Bibles number this one higher by one.' : ''}` : 'Lapide has no separate note on this verse.')])].filter(Boolean));
   }
 

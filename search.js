@@ -108,6 +108,74 @@ const Search = (() => {
     for (const p of ps) for (let i = p.s0; i < p.s1; i++) { const s = S[i]; if (s.scr || !s.n) continue; if (!v) return s; if (s.v1 && s.v1 <= v && v <= s.v2) { const w = (s.v2 - s.v1) * 10 + s.inh; if (!best || w < best.w) best = { s, w }; } }
     return best && best.s;
   }
+  // ---- how the words of the Bible look. The book prints them in capitals. On the screen they stand in normal letters, gold, and red where Christ speaks. Only the look changes: every letter stays at its place, so that marks, links and bookmarks fit
+  // Cuts the Bible text at its verse numbers: [verse, from, to]
+  function cut(t) {
+    const re = /(?<![\d:,.])(?<![\p{L}\d])(\d{1,3})(?!\d)[.,:;)]? ?(?=[«"“‘('\[]*\p{L})/gu, at = []; let n = 0, m;
+    while ((m = re.exec(t))) { const k = +m[1]; if ((n < k && k <= n + 8) || (!n && k <= 200 && !at.length)) { at.push([k, m.index, re.lastIndex]); n = k; } }
+    const out = at.map(([k, , b], i) => [k, b, at[i + 1] ? at[i + 1][1] : t.length]); if (at.length && at[0][0] !== 1 && t.slice(0, at[0][1]).trim()) out.unshift([1, 0, at[0][1]]); return out;
+  }
+  // red.json: the verses that Christ speaks, whole ("3-48") or in part ("first words|last words"; without the bar to the end of the verse)
+  let RED, NAMES; const load = async () => { const [r, n] = await Promise.all([RED || get('red.json').catch(() => 0), NAMES || get('names.json').catch(() => 0)]); RED = r; NAMES = typeof n === 'string' ? new Set(n.split(' ')) : n; };
+  function redIn(p, v, t) {
+    const r = RED && RED[p.slug]; if (!r) return []; if (r.all.split(' ').some(x => { const [a, b = a] = x.split('-'); return +a <= v && v <= +b; })) return [[0, t.length]];
+    return (r.part[v] || []).map(x => { const [a, z] = x.split('|'), i = t.indexOf(a), j = z ? t.indexOf(z, i) : 0; return i < 0 || j < 0 ? null : [i, z ? j + z.length : t.length]; }).filter(Boolean);
+  }
+  const LETTERS = /\p{L}+(?:['’]\p{L}+)*/gu, SAME = { thou: 'you', thee: 'you', ye: 'you', thy: 'your', thine: 'your', hath: 'has', hast: 'has', have: 'has', saith: 'said', says: 'said', art: 'are', shalt: 'shall', unto: 'to', doth: 'does' }, stemmed = w => { w = w.toLowerCase().replace(/['’]s$/, ''); return (SAME[w] || w).slice(0, 5); }, up1 = w => w[0].toUpperCase() + w.slice(1);
+  // The verses of a chapter as words: how each is written, whether it begins a sentence, whether Christ speaks it
+  const own = new Map(), chapter = p => once(own, p, async () => {
+    await load(); const vs = new Map(); for (let i = p.s0; i < p.s1; i++) if (S[i].scr) for (const t of (await section(S[i])).paras) for (const [v, a, b] of cut(t)) {
+      if (vs.has(v)) continue; const x = t.slice(a, b), red = redIn(p, v, x); let m; const l = []; LETTERS.lastIndex = 0; while ((m = LETTERS.exec(x))) l.push({ w: m[0], k: stemmed(m[0]), first: /(?:^|[.?!:]["”’)]*\s+)["“‘(]*$/.test(x.slice(Math.max(0, m.index - 6), m.index)), red: red.some(([c, d]) => c <= m.index && m.index < d) }); vs.set(v, l);
+    } return vs;
+  });
+  // Which word of the Bible text each word of the note stands for: the longest row of equal words, best where they stand together
+  function align(a, b) {
+    const n = a.length, m = b.length, z = () => Array.from({ length: n + 2 }, () => new Uint16Array(m + 2)), d = z(), e = z();
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) { if (a[i].k === b[j].k) e[i][j] = 2 + Math.max(d[i + 1][j + 1], e[i + 1][j + 1] && e[i + 1][j + 1] + 1); d[i][j] = Math.max(e[i][j], d[i + 1][j], d[i][j + 1]); }
+    const out = Array(n).fill(null); let on = false;
+    for (let i = 0, j = 0; i < n && j < m;) if (e[i][j] && (on || e[i][j] === d[i][j])) { out[i] = b[j]; on = e[i + 1][j + 1] && e[i][j] === 3 + e[i + 1][j + 1]; i++; j++; } else if (d[i + 1][j] >= d[i][j + 1]) i++; else j++;
+    return out;
+  }
+  const LITTLE = new Set('the and of to in a that he his is for they them their you your i me my it with be shall will have him not was all from thou thee thy which who as but on by are unto upon this were had out up when there'.split(' ').map(w => w.slice(0, 5)));
+  const fits = (a, b) => { const w = a.filter(x => !LITTLE.has(x.k)), l = w.length > 1 ? w : a, g = new Set(b.map(x => x.k)); return l.filter(x => g.has(x.k)).length / Math.max(1, l.length); };
+  const NUMERAL = /^(?=[IVXLCDM])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})$/, KEEP = new Set(['SS', 'YHWH', 'INRI', 'JHVH', 'IHS', 'AD', 'BC', 'MS', 'MSS', 'LXX', 'AV', 'RV', 'DD']);
+  const LATIN = new Set('et est non qui quia autem ego vobis tuum tuo ejus eum cum sed in te estis sunt haec hoc ergo si ut ad quod meum'.split(' ').filter(w => w !== 'in')), LATINNAMES = new Set('deus dei deum deo dominus domine domino domini jesus jesum christus christum petrus petro hierosolymam israel moyses david abraham joannes maria'.split(' '));
+  // A row of words in capitals, with what stands between them
+  const CAPS = /(?<![\p{L}\p{N}'’])\p{Script=Latin}+(?:['’]\p{Script=Latin}+)*(?![\p{L}])/gu;
+  function rows(t) {
+    const out = []; let m, r = null; CAPS.lastIndex = 0;
+    while ((m = CAPS.exec(t))) {
+      if (m[0] !== m[0].toUpperCase()) { r = null; continue; } const w = { w: m[0], a: m.index, b: m.index + m[0].length, k: stemmed(m[0]) };
+      if (r && /^[\s,;:.!?'’"“”‘\-–]*$/.test(t.slice(r.at(-1).b, w.a))) r.push(w); else out.push(r = [w]);
+    }
+    const real = w => w.w.length > 1 && !NUMERAL.test(w.w) && !KEEP.has(w.w); return out.map(r => { while (r.length > 1 && !real(r.at(-1)) && !/^[IO]$/.test(r.at(-1).w)) r.pop(); return r; }).filter(r => r.some(real));
+  }
+  // A paragraph as it stands on the screen: { t, gold: [from, to, red] }
+  async function look(s, i) {
+    const t = s.paras[i], p = s.page, vs = await (p.ch ? chapter(p) : load().then(() => new Map())).catch(() => new Map()), gold = []; let x = t;
+    if (s.scr) { for (const [v, a, b] of cut(t)) { let at = a; for (const [c, d] of redIn(p, v, t.slice(a, b))) { if (a + c > at) gold.push([at, a + c, false]); gold.push([a + c, a + d, true]); at = a + d; } if (at < b) gold.push([at, b, false]); } if (!gold.length) gold.push([0, t.length, false]); }
+    const mine = []; for (let v = s.v1; v && v <= s.v2; v++) mine.push(...(vs.get(v) || []));
+    let rs = rows(t), caps = rs.length > 0;
+    // some books print the words of the Bible in normal letters: at the head of a paragraph, up to the dash
+    if (!caps && !s.scr && mine.length) { const e = /\s*(?:—|--)/.exec(t.slice(0, 320)); if (e) { let m; const l = []; LETTERS.lastIndex = 0; const h = t.slice(0, e.index).replace(/\([^)]*\)/g, y => ' '.repeat(y.length)); while ((m = LETTERS.exec(h))) l.push({ w: m[0], a: m.index, b: m.index + m[0].length, k: stemmed(m[0]) }); if (l.length > 2 && fits(l, mine) >= .8 && align(l, mine).filter(Boolean).length / l.length >= .7) { const g = [[l[0]]]; for (const w of l.slice(1)) /\S*\(/.test(t.slice(g.at(-1).at(-1).b, w.a)) ? g.push([w]) : g.at(-1).push(w); rs = g; if (l.length > 3 && l.filter(w => /^\p{Lu}/u.test(w.w)).length > .7 * l.length) caps = true; } } }   // Every Word With a Capital counts as capitals
+    const all = rs.flat(); if (!all.length) return { t, gold };
+    // the verse itself, or another verse of the chapter that fits clearly better: for the whole paragraph, then for each row
+    const best = (l, now, f = fits(l, now)) => { if (f < .5) { f = .7; for (const x of vs.values()) { const g = fits(l, x); if (g > f) { f = g; now = x; } } } return now; }, text0 = best(all, mine);
+    let to = align(all, text0), k = 0;
+    for (const r of rs) {
+      const real = r.filter(w => w.w.length > 1), text = real.length > 3 ? best(r, text0) : text0, hit = text === text0 ? to.slice(k, k + r.length) : align(r, text), latin = r.filter(w => LATIN.has(w.w.toLowerCase())).length > (r.length > 5 ? 1 : 0); k += r.length;
+      if (caps) r.forEach((w, j) => {
+        if ((KEEP.has(w.w) && !(latin && w.w === 'AD')) || (w.w.length > 1 && NUMERAL.test(w.w) && !(hit[j] && hit[j].w !== w.w))) return; const low = w.w.toLowerCase(), h = hit[j], pre = t.slice(Math.max(0, w.a - 8), w.a), start = !w.a || /(?:^|[.?!]["”’)]*\s+)(?:\d+\.?\s+)?["“‘(]*$/.test(pre) || /^\s*(?:\d+\.?,?\s+)?["“‘(]*$/.test(t.slice(0, w.a));
+        const said = /:\s*["“‘]?$/.test(pre) && ((h && h.first && /^\p{Lu}/u.test(h.w)) || /(?:sa(?:id|ying|ith|ys)|answer\p{L}*|cried|written|dicens|di[cx]it)\b[^.:;]{0,40}:\s*["“‘]?$/iu.test(t.slice(Math.max(0, w.a - 70), w.a))), known = (latin ? LATINNAMES : NAMES || LATINNAMES).has(low.replace(/['’]s$/, '')); let y = low;
+        if (low === 'i' || low === 'o' || start || said) y = up1(low); else if (h && !h.first && h.w.toLowerCase() === low && !(h.w === h.w.toUpperCase() && h.w.length > 1)) y = h.w; else if (known) y = up1(low);
+        if (/^i['’]/.test(y)) y = up1(y); x = x.slice(0, w.a) + y + x.slice(w.b);
+      });
+      if (s.scr || (caps && real.length < 2 && !hit.some((h, j) => h && r[j].w.length > 1))) continue;
+      // red or gold, word by word: a word that the Bible text has otherwise goes with the word before it
+      let red = null, from = r[0].a, big = false; hit.forEach((h, j) => { if (!h || latin) return; if (red !== null && h.red !== red) { if (big) { gold.push([from, r[j].a, red]); from = r[j].a; } big = false; } red = h.red; big ||= !LITTLE.has(r[j].k); }); const much = text.filter(w => w.red).length > text.length / 2; if (latin) { red = much; const c = r.findLastIndex((w, j) => j && /:\s*$/.test(t.slice(r[j - 1].b, w.a))); if (c > 0 && text.some(w => w.red) && !text.every(w => w.red)) { gold.push([from, r[c].a, false]); from = r[c].a; red = r[c - 1].w !== 'PETRUS'; } } else if (red === null) red = much; else if (r.length < 4) { const l = hit.filter((h, j) => h && !LITTLE.has(r[j].k)); if (l.length && l.every(h => h.red === l[0].red)) { if (gold.at(-1)?.[0] >= r[0].a) gold.pop(); from = r[0].a; red = l[0].red; } } gold.push([from, r.at(-1).b + (/^[.,;:!?]*[!?.]/.exec(t.slice(r.at(-1).b)) || [''])[0].length, red]);
+    }
+    return { t: x, gold };
+  }
   // Sections whose heading holds one of the terms, for ranking
   let H; const headed = async terms => { if (!H) { H = await get('heads.json'); for (const t in H) { let n = 0; const at = base('s', 'e', 'ds'); H[t] = new Set(H[t].map(d => at(n += d)).filter(x => x >= 0)); } P.forEach(p => p.done && N.pages[p.slug].h?.forEach((x, i) => tokens(x).forEach(k => H[k.s]?.add(p.s0 + i)))); } const out = new Set(); for (const q of terms) { const ts = tokens(q).map(x => x.s).filter(t => H[t]); if (!ts.length) continue; let set = null; for (const t of ts) { const s = H[t]; set = set ? new Set([...set].filter(x => s.has(x))) : s; } set.forEach(x => out.add(x)); } return out; };
   // The best passages for a question. subject: words for what it is about. angle: words for what it asks about that.
@@ -231,6 +299,6 @@ const Search = (() => {
     t = t.replace(/(?:[,;:]?\s(?:and|or|the|of|a))+…?$/i, '…');
     return { v, t, own: !!v && own };
   }
-  return { init, title, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
+  return { init, look, rows, chapter, title, apart, closest, instead, OLDNAMES, parts, verse, headed, pick, any, phrase, testaments, secAt, section, ref, marks, stem, tokens, book, get P() { return P; }, get S() { return S; }, get M() { return M; } };
 })();
 if (typeof module !== 'undefined') module.exports = Search;

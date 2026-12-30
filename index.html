@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
 <style>
 /* the look the owner chose (1d, "Evening"): the painting melts into the dark blue of the cloak, gold Chi-Rho with Alpha and Omega, gold accents, Latin title. All colours are named here */
-:root{color-scheme:dark;--bg:#0e1a2a;--ink:#e8e6e0;--soft:#9fb0c4;--line:#263b55;--wash:#1a2b41;--top:#0b1522;--gold:#e8c878;--ongold:#1b1608;--link:#a9c8ea;--red:#e8c878;--mark:#5d4c1c;--title:#f6eed9}
+:root{color-scheme:dark;--bg:#0e1a2a;--ink:#e8e6e0;--soft:#9fb0c4;--line:#263b55;--wash:#1a2b41;--top:#0b1522;--gold:#e8c878;--ongold:#1b1608;--link:#a9c8ea;--red:#e8c878;--christ:#f08a78;--mark:#5d4c1c;--title:#f6eed9}
 *{box-sizing:border-box;min-width:0;font-variant-numeric:lining-nums!important}
 html{scroll-padding-top:88px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 19px/1.5 "EB Garamond",Georgia,serif;overflow-x:clip}
@@ -182,10 +182,8 @@ progress{width:100%;height:8px;accent-color:var(--link)}
 #rb h2{font:600 30px/1.15 "Cormorant Garamond","EB Garamond",Georgia,serif;margin:20px 0 4px}
 .para{padding-top:10px}
 .end{display:flex;align-items:center;gap:10px;height:40px}.end::before{content:"";flex:1;height:1px;background:var(--line)}.end button{flex:none;width:48px;height:40px;padding:0;margin-inline-end:-6px;color:var(--soft);font-size:11px;letter-spacing:3px;text-align:center}.end button[aria-expanded=true]{color:var(--gold)}
-.links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 22px}.links>*{display:inline-flex;align-items:center;min-height:44px;color:var(--link);font-size:18px;font-weight:500;text-decoration:none}
-.fill{text-align:center;color:var(--soft);font-size:17px;line-height:1.35}.fill summary{display:inline-block;padding:4px 8px 10px;list-style:none;cursor:pointer}.fill summary::-webkit-details-marker{display:none}.fill p{margin:0 0 10px}
 .para.aim{box-shadow:-4px 0 0 var(--bg),-7px 0 0 var(--red)}
-#rb h2.ct{font-size:46px;font-weight:500;line-height:1.02;color:var(--title);text-align:center;text-wrap:balance;margin:26px 0 6px}#rb .vs{text-align:center;color:var(--soft);font-size:20px;line-height:1.3;margin:0 0 8px}.lem{color:var(--gold)}
+#rb h2.ct{font-size:46px;font-weight:500;line-height:1.02;color:var(--title);text-align:center;text-wrap:balance;margin:26px 0 6px}#rb .vs{text-align:center;color:var(--soft);font-size:20px;line-height:1.3;margin:0 0 8px}.lem{color:var(--gold)}.lem.red{color:var(--christ)}
 .chs{display:grid;margin:14px 0}.chs button{display:grid;grid-template-columns:58px 1fr;align-items:baseline;min-height:50px;font-size:20px;line-height:1.3;padding:12px 0;border-bottom:1px solid var(--line)}.chs button b{color:var(--gold);font-weight:500;font-variant-numeric:lining-nums}@media(hover:hover){.chs button:hover,.go:hover:not(:disabled){color:var(--gold)}}
 .nav{display:flex;justify-content:space-between;gap:8px;margin-top:18px}.nav .b{display:flex;align-items:center;gap:10px;min-width:0}.nav .b span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nav .before::before,.nav .next::after{content:"";flex:none;width:8px;height:8px;border:solid;border-width:0 0 2px 2px;transform:rotate(45deg)}.nav .next::after{transform:rotate(225deg)}@media(max-width:359px){.nav .b{padding-inline:9px;gap:6px;font-size:18px}}
 
@@ -231,14 +229,14 @@ body.res .top .w,#results{max-width:1160px;padding-inline:28px}body.res .top for
 <h2>Read without internet</h2><p id="saved" role="status"></p><progress id="bar" max="1" value="0" hidden></progress><button class="b main" id="save" hidden>Save the whole book</button>
 <h2>About the text</h2>
 <p>These are the Bible commentaries of Cornelius a Lapide (1567 to 1637), a Jesuit and professor of Scripture. He wrote in Latin on every book of the Bible except Job and the Psalms.</p>
-<p><b>The English was made by a computer.</b> It comes from <a href="https://www.lapide.org/" target="_blank" rel="noopener">lapide.org</a>, which had the Latin translated by the AI Claude. Passages missing there were added for this app, also by Claude; a note stands on those chapters. No scholar has checked the whole, and there will be mistakes. Compare the Latin on lapide.org before you quote or rely on a passage.</p>
+<p><b>The English was made by a computer.</b> It comes from <a href="https://www.lapide.org/" target="_blank" rel="noopener">lapide.org</a>, which had the Latin translated by the AI Claude. Passages missing there were added for this app, also by Claude. No scholar has checked the whole, and there will be mistakes. Compare the Latin on lapide.org before you quote or rely on a passage.</p>
 <p>This is a private project, not an official edition of the Church or of lapide.org. The site releases its text into the public domain (CC0).</p>
 <h2>Special thanks</h2>
 <p>To the creator of <a href="https://www.lapide.org/" target="_blank" rel="noopener">lapide.org</a>, known on GitHub as <a href="https://github.com/farant/lapide" target="_blank" rel="noopener">farant</a>, who had these commentaries put into English and gave them freely to everyone. Without that work this app would not exist. God bless you!</p>
 <h2>Painting and privacy</h2>
 <p>Painting: Henrik Olrik (1830 to 1890), "Sermon on the Mount", St. Matthew's Church, Copenhagen. Made from two photos by Ib Rasmussen, both public domain: <a href="https://commons.wikimedia.org/wiki/File:Sankt_Matthaeus_Kirke_Copenhagen_altarpiece.jpg" target="_blank" rel="noopener">the whole</a> and <a href="https://commons.wikimedia.org/wiki/File:Sankt_Matthaeus_Kirke_Copenhagen_altarpiece_detail1.jpg" target="_blank" rel="noopener">a detail</a>. Cropped, and the colours of Christ made stronger.</p>
 <p>Your searches stay on this device. The letters come from Google Fonts, so your device contacts Google for them until they are stored.</p>
-<p>Version of 29 December 2026.</p></dialog>
+<p>Version of 30 December 2026.</p></dialog>
 <script src="public.js"></script>
 </body>
 </html>
